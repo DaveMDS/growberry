@@ -1,0 +1,39 @@
+# Webcam live stream (MJPEG) and snapshots for Growberry.
+#   sudo cp deploy/ustreamer.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now ustreamer
+#
+# Logitech QuickCam Pro for Notebooks (046d:0991): native MJPEG up to 960x720.
+# It is slow to deliver the first frames, so a long device timeout, and
+# --persistent because re-initializing the device upsets it
+# ("Failed to set UVC probe control: -110").
+
+[Unit]
+Description=µStreamer webcam stream for Growberry
+After=network.target
+
+[Service]
+DynamicUser=yes
+SupplementaryGroups=video
+# by id, stable across reboots and USB ports; the serial is this camera's,
+# find yours with: ls /dev/v4l/by-id/
+Environment=DEVICE=/dev/v4l/by-id/usb-046d_0991_6333E928-video-index0
+# 50 Hz mains in Italy. It does not help with the LED lamp: its driver dims
+# with PWM (from ~30% up to 100%), far faster than 100 Hz, and the rolling
+# shutter turns it into horizontal bands whenever auto-exposure picks a time
+# shorter than a PWM period. Fix: an ND filter (ND8) in front of the lens,
+# which forces longer exposures and keeps auto-exposure working. A fixed
+# manual exposure works too (auto_exposure=1, exposure_time_absolute=1000,
+# gain=32) but needs retuning with every lamp setting. On this camera the
+# exposure_time_absolute scale is inverted (higher = darker) and a gain
+# below 32 spoils the colors.
+ExecStartPre=-/usr/bin/v4l2-ctl -d ${DEVICE} -c power_line_frequency=1
+ExecStart=/usr/bin/ustreamer \
+    --device ${DEVICE} \
+    --format MJPEG --resolution 960x720 --desired-fps 5 --encoder HW \
+    --device-timeout 5 --persistent --slowdown \
+    --host 0.0.0.0 --port 8081
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

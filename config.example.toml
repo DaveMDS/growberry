@@ -1,0 +1,73 @@
+# Growberry configuration. Copy to growberry.toml and adjust.
+
+[server]
+host = "0.0.0.0"
+port = 8090
+
+[hardware]
+# true: simulated sensors, relays and camera, to run on a PC
+fake = true
+i2c_bus = 1
+
+[sensors]
+interval = 2  # seconds between readings, shown live
+
+[[sensors.bme280]]
+name = "bottom"
+address = 0x76
+
+[[sensors.bme280]]
+name = "top"
+address = 0x77
+# fixed correction added to the readings, e.g. to match the other sensor
+# (place them side by side for a while and compare)
+# offset = { temperature = 0.24, humidity = -1.6 }
+
+[[sensors.veml6030]]
+name = "light"
+address = 0x48
+
+[relays]
+active_high = true  # SSR input logic, verified: GPIO high = relay on
+
+[relays.pins]  # name = BCM pin, as wired (Joy-IT datasheet): CH1=22 CH2=27 CH3=17 CH4=23
+lamp = 22
+
+[leds]  # status LEDs on the GPIO header (growberry.status), all optional
+active_high = true  # verified: GPIO high = LED on
+
+[leds.pins]  # role = BCM pin, in the order they sit: the startup sweep follows it
+heartbeat = 6  # green, pin 31: blinks at 0.5 Hz while the service runs
+ok = 13        # green, pin 33
+warning = 19   # yellow, pin 35
+error = 26     # red, pin 37
+
+[lamp]
+relay = "lamp"
+mode = "auto"  # auto | on | off
+on = "06:00"
+off = "00:00"  # 18/6 photoperiod, may cross midnight
+
+[fan]  # 4-pin PWM fan, circuit in docs/fan-circuit.html; on the Pi needs the PWM overlay (README)
+pwm_channel = 0  # PWM0, on GPIO 18
+tach_pin = 24
+inverted = true  # the transistor driving the fan inverts the PWM
+speed = 0  # % at start
+
+[camera]
+enabled = true
+stream_url = "http://{host}:8081/stream"  # µStreamer, embedded by the browser; {host} = page host
+snapshot_url = "http://127.0.0.1:8081/snapshot"    # µStreamer, fetched by the service
+interval = 300  # seconds between timelapse frames
+only_with_light = true  # skip frames while the lamp is off
+
+[system]  # health of the Pi
+interval = 30  # seconds between readings
+# warnings above these
+max_cpu_temperature = 75  # °C, the Pi slows down at 80
+max_disk = 90  # % used
+
+[storage]
+path = "data"
+average = 60  # seconds of readings averaged into one stored sample
+flush_interval = 300  # seconds samples are buffered in RAM, to spare the SD card

@@ -1,0 +1,12 @@
+# Lets user berry restart the services, reboot and power off the Pi
+# without a password: exactly these commands, nothing else. The service
+# uses them for the dashboard menu (growberry.system).
+#   sudo visudo -cf deploy/growberry.sudoers \
+#     && sudo install -m 440 deploy/growberry.sudoers /etc/sudoers.d/growberry
+#
+# visudo checks the syntax first: a broken file in /etc/sudoers.d breaks sudo.
+
+berry ALL=(root) NOPASSWD: /usr/bin/systemctl restart growberry, \
+    /usr/bin/systemctl restart ustreamer, \
+    /usr/bin/systemctl reboot, \
+    /usr/bin/systemctl poweroff

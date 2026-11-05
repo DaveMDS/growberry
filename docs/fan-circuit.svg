@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700" width="1000" height="700"
+     role="img" aria-label="Growberry fan circuit: 5 V PSU, MT3608 boost to 12 V, Raspberry Pi, two 2N3904 NPN transistors and the 4-pin fan">
+  <!-- The schematic of fan-circuit.html, standalone for the README: keep the two in sync. -->
+  <style>
+:root {
+  --sheet: #fafcfa; --ink: #1b2420; --muted: #5a6962; --grid: #e1e8e3; --rule: #c7d1cb;
+  --n12: #7b4fc0; --n5: #c0362c; --pwm: #b38f00; --tach: #1b8449; --gnd: #1b2420;
+  --display: "Barlow Condensed", "Roboto Condensed", "Liberation Sans Narrow", "Arial Narrow", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sheet: #151b18; --ink: #e1e8e4; --muted: #93a39b; --grid: #1f2824; --rule: #33403a;
+    --n12: #b598f0; --n5: #f26a5f; --pwm: #f2cc3c; --tach: #4fc887; --gnd: #e1e8e4;
+  }
+}
+.bg { fill: var(--sheet); stroke: var(--rule); }
+.gridline { fill: none; stroke: var(--grid); stroke-width: 1; }
+.w { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.s12 { stroke: var(--n12); } .s5 { stroke: var(--n5); }
+.spwm { stroke: var(--pwm); } .stach { stroke: var(--tach); } .sgnd { stroke: var(--gnd); }
+.c { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.box { fill: var(--sheet); stroke: var(--ink); stroke-width: 2; }
+.res { fill: var(--sheet); stroke: var(--ink); stroke-width: 2; }
+.lbl { font: 500 13px var(--mono); fill: var(--ink); }
+.sm { font: 400 11.5px var(--mono); fill: var(--muted); }
+.ttl { font: 600 17px var(--display); font-stretch: condensed; fill: var(--ink); letter-spacing: .02em; }
+.f12 { fill: var(--n12); } .f5 { fill: var(--n5); }
+.fpwm { fill: var(--pwm); } .ftach { fill: var(--tach); } .fink { fill: var(--ink); }
+.blade { fill: var(--grid); stroke: var(--ink); stroke-width: 1.5; }
+</style>
+  <defs>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path class="gridline" d="M20 0 H0 V20"/>
+    </pattern>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="699" rx="6"/>
+  <rect x="1" y="1" width="998" height="698" rx="6" fill="url(#grid)"/>
+
+      <!-- power chain -->
+      <rect class="box" x="270" y="30" width="200" height="90" rx="4"/>
+      <text class="ttl" x="360" y="76" text-anchor="middle">Mean Well HDR-30-5</text>
+      <text class="sm" x="360" y="96" text-anchor="middle">5 V · 3 A</text>
+      <text class="lbl" x="462" y="54" text-anchor="end">+V</text>
+      <text class="lbl" x="462" y="109" text-anchor="end">−V</text>
+      <text class="sm" x="370" y="140" text-anchor="middle">also powers the Pi</text>
+
+      <rect class="box" x="570" y="30" width="150" height="90" rx="4"/>
+      <text class="ttl" x="645" y="76" text-anchor="middle">MT3608</text>
+      <text class="sm" x="645" y="96" text-anchor="middle">boost 5 → 12 V</text>
+      <text class="lbl" x="578" y="54">IN+</text>
+      <text class="lbl" x="578" y="109">IN−</text>
+      <text class="lbl" x="712" y="54" text-anchor="end">OUT+</text>
+      <text class="lbl" x="712" y="109" text-anchor="end">OUT−</text>
+
+      <path class="w s5" d="M470 50 H570"/>
+      <path class="w sgnd" d="M470 105 H570"/>
+      <path class="w s12" d="M720 50 H780 V170 H810"/>
+      <text class="sm" x="788" y="110" style="fill:var(--n12)">+12V</text>
+      <path class="w sgnd" d="M720 105 H750"/>
+      <path class="c" d="M750 105 v10 M738 115 h24 M742 120 h16 M746 125 h8"/>
+
+      <!-- Raspberry Pi -->
+      <rect class="box" x="40" y="150" width="170" height="460" rx="6"/>
+      <text class="ttl" x="125" y="182" text-anchor="middle">Raspberry Pi 3 B+</text>
+      <text class="sm" x="125" y="200" text-anchor="middle">40-pin header</text>
+
+      <text class="lbl" x="198" y="224" text-anchor="end">pin 4 · 5V</text>
+      <text class="lbl" x="198" y="304" text-anchor="end">pin 18 · GPIO24</text>
+      <text class="sm" x="198" y="320" text-anchor="end">internal pull-up</text>
+      <text class="lbl" x="198" y="504" text-anchor="end">pin 12 · GPIO18</text>
+      <text class="lbl" x="198" y="574" text-anchor="end">pin 14 · GND</text>
+
+      <path class="w s5" d="M210 220 H248"/>
+      <text class="lbl f5" x="254" y="224">+5V</text>
+      <path class="w sgnd" d="M210 570 H250"/>
+      <path class="c" d="M250 570 v10 M238 580 h24 M242 585 h16 M246 590 h8"/>
+
+      <!-- TACH stage: R5, Q2, R6, R3 -->
+      <path class="w stach" d="M210 300 H280"/>
+      <rect class="res" x="280" y="291" width="60" height="18"/>
+      <text class="lbl" x="310" y="283" text-anchor="middle">R5 · 1 kΩ</text>
+      <path class="w stach" d="M340 300 H470"/>
+      <text class="sm" x="405" y="320" text-anchor="middle">0–3.3 V</text>
+
+      <path class="w stach" d="M470 300 V330"/>
+      <!-- Q2, NPN, base on the right -->
+      <path class="c" d="M485 344 V376 M520 360 H485 M485 352 L470 338 V330 M485 368 L470 382 V390"/>
+      <polygon class="fink" points="473,379 481.6,376.5 476.1,370.6"/>
+      <text class="lbl" x="458" y="356" text-anchor="end">Q2</text>
+      <text class="sm" x="458" y="372" text-anchor="end">2N3904</text>
+      <path class="c" d="M470 390 v10 M458 400 h24 M462 405 h16 M466 410 h8"/>
+
+      <path class="w stach" d="M520 360 H555"/>
+      <rect class="res" x="555" y="351" width="60" height="18"/>
+      <text class="lbl" x="585" y="343" text-anchor="middle">R6 · 10 kΩ</text>
+      <path class="w stach" d="M615 360 H810"/>
+      <text class="sm" x="735" y="352" text-anchor="middle">TACH · 0–5 V</text>
+      <path class="w stach" d="M640 360 V330"/>
+      <rect class="res" x="631" y="270" width="18" height="60"/>
+      <text class="lbl" x="658" y="296">R3</text>
+      <text class="lbl" x="658" y="312">10 kΩ</text>
+      <path class="w s5" d="M640 270 V250 M628 250 H652"/>
+      <text class="lbl f5" x="640" y="241" text-anchor="middle">+5V</text>
+
+      <circle class="ftach" cx="640" cy="360" r="4.5"/>
+
+      <!-- PWM stage: R1, R2, Q1 -->
+      <path class="w spwm" d="M210 500 H280"/>
+      <rect class="res" x="280" y="491" width="60" height="18"/>
+      <text class="lbl" x="310" y="483" text-anchor="middle">R1 · 4.7 kΩ</text>
+      <path class="w spwm" d="M340 500 H500"/>
+      <path class="w spwm" d="M260 500 V535 H306 M314 535 H360 V500"/>
+      <path class="c" d="M306 522 V548 M314 522 V548"/>
+      <text class="lbl" x="310" y="566" text-anchor="middle">C1 · 1 nF</text>
+      <circle class="fpwm" cx="260" cy="500" r="4.5"/>
+      <circle class="fpwm" cx="360" cy="500" r="4.5"/>
+      <path class="w spwm" d="M420 500 V520"/>
+      <rect class="res" x="411" y="520" width="18" height="60"/>
+      <text class="lbl" x="437" y="546">R2</text>
+      <text class="lbl" x="437" y="562">100 kΩ</text>
+      <path class="w sgnd" d="M420 580 V590"/>
+      <path class="c" d="M420 590 v10 M408 600 h24 M412 605 h16 M416 610 h8"/>
+      <circle class="fpwm" cx="420" cy="500" r="4.5"/>
+
+      <!-- Q1, NPN, base on the left -->
+      <path class="c" d="M545 484 V516 M500 500 H545 M545 492 L560 478 V470 M545 508 L560 522 V530"/>
+      <polygon class="fink" points="557,519 548.4,516.5 553.9,510.6"/>
+      <text class="lbl" x="578" y="496">Q1</text>
+      <text class="sm" x="578" y="512">2N3904</text>
+      <path class="c" d="M560 530 v10 M548 540 h24 M552 545 h16 M556 550 h8"/>
+
+      <path class="w spwm" d="M560 470 V440 H810"/>
+      <path class="w spwm" d="M740 440 V455"/>
+      <rect class="res" x="731" y="455" width="18" height="50"/>
+      <text class="lbl" x="758" y="476">R7</text>
+      <text class="lbl" x="758" y="492">4.7 kΩ</text>
+      <path class="w s5" d="M740 505 V520 M728 520 H752"/>
+      <text class="lbl f5" x="740" y="536" text-anchor="middle">+5V</text>
+      <circle class="fpwm" cx="740" cy="440" r="4.5"/>
+      <text class="sm" x="660" y="432" text-anchor="middle">PWM · 25 kHz · 0–5 V</text>
+
+      <!-- fan -->
+      <rect class="box" x="810" y="140" width="160" height="420" rx="6"/>
+      <g transform="translate(890 250)">
+        <circle class="c" r="42"/>
+        <ellipse class="blade" cx="0" cy="-22" rx="9" ry="17" transform="rotate(20)"/>
+        <ellipse class="blade" cx="0" cy="-22" rx="9" ry="17" transform="rotate(110)"/>
+        <ellipse class="blade" cx="0" cy="-22" rx="9" ry="17" transform="rotate(200)"/>
+        <ellipse class="blade" cx="0" cy="-22" rx="9" ry="17" transform="rotate(290)"/>
+        <circle r="8" class="box"/>
+      </g>
+      <text class="ttl" x="890" y="318" text-anchor="middle">Arctic P14</text>
+      <text class="sm" x="890" y="335" text-anchor="middle">PWM PST · 12 V</text>
+
+      <circle class="fink" cx="810" cy="170" r="3.5"/>
+      <circle class="fink" cx="810" cy="360" r="3.5"/>
+      <circle class="fink" cx="810" cy="440" r="3.5"/>
+      <circle class="fink" cx="810" cy="520" r="3.5"/>
+      <text class="lbl" x="822" y="174">2 · +12V</text>
+      <text class="lbl" x="822" y="364">3 · TACH</text>
+      <text class="sm" x="822" y="380">open collector</text>
+      <text class="lbl" x="822" y="444">4 · PWM</text>
+      <text class="sm" x="822" y="460">int. pull-up 5 V</text>
+      <text class="lbl" x="822" y="524">1 · GND</text>
+      <path class="w sgnd" d="M810 520 H785"/>
+      <path class="c" d="M785 520 v10 M773 530 h24 M777 535 h16 M781 540 h8"/>
+
+      <!-- title block -->
+      <rect class="box" x="690" y="578" width="280" height="50" rx="3"/>
+      <text class="ttl" x="702" y="600">GROWBERRY · FAN PWM/TACH</text>
+      <text class="sm" x="702" y="618">rev G · 2026-11-01 · as built</text>
+    
+  <!-- legend -->
+  <path class="w" style="stroke:var(--n12)" d="M40 676 h24"/><text class="sm" x="72" y="680">+12V</text><path class="w" style="stroke:var(--n5)" d="M128 676 h24"/><text class="sm" x="160" y="680">+5V</text><path class="w" style="stroke:var(--pwm)" d="M209 676 h24"/><text class="sm" x="241" y="680">PWM</text><path class="w" style="stroke:var(--tach)" d="M290 676 h24"/><text class="sm" x="322" y="680">TACH</text><path class="w" style="stroke:var(--gnd)" d="M378 676 h24"/><text class="sm" x="410" y="680">GND</text><text class="sm" x="469" y="680">all ground symbols are the same node</text>
+</svg>

@@ -1,0 +1,156 @@
+"""Configuration loaded from a TOML file."""
+
+import tomllib
+from dataclasses import dataclass, field
+from datetime import time
+from pathlib import Path
+
+
+@dataclass
+class ServerConfig:
+    host: str = "0.0.0.0"
+    port: int = 8090
+
+
+@dataclass
+class HardwareConfig:
+    fake: bool = False
+    i2c_bus: int = 1
+
+
+@dataclass
+class I2CSensorConfig:
+    name: str
+    address: int
+    # fixed correction added to the readings, e.g. {"temperature": 0.24}
+    offset: dict[str, float] = field(default_factory=dict)
+
+
+# what each kind of sensor measures, i.e. what an offset may correct
+METRICS = {
+    "bme280": {"temperature", "humidity", "pressure"},
+    "veml6030": {"lux"},
+}
+
+
+@dataclass
+class SensorsConfig:
+    interval: float = 2
+    bme280: list[I2CSensorConfig] = field(default_factory=list)
+    veml6030: list[I2CSensorConfig] = field(default_factory=list)
+
+
+@dataclass
+class RelaysConfig:
+    active_high: bool = True
+    pins: dict[str, int] = field(default_factory=dict)
+
+
+# status LEDs, by role (growberry.status)
+LED_ROLES = ("heartbeat", "ok", "warning", "error")
+
+
+@dataclass
+class LedsConfig:
+    active_high: bool = True
+    pins: dict[str, int] = field(default_factory=dict)  # role = BCM pin, in the order they sit
+
+
+@dataclass
+class LampConfig:
+    relay: str = "lamp"
+    mode: str = "auto"
+    on: time = time(6, 0)
+    off: time = time(0, 0)
+
+
+@dataclass
+class FanConfig:
+    pwm_channel: int = 0  # PWM0, on GPIO 18 with dtoverlay=pwm,pin=18,func=2
+    tach_pin: int = 24
+    inverted: bool = True  # the transistor driving the fan inverts the PWM
+    speed: int = 0  # % at start
+
+
+@dataclass
+class CameraConfig:
+    enabled: bool = True
+    stream_url: str = ""
+    snapshot_url: str = ""
+    interval: float = 300
+    only_with_light: bool = True
+
+
+@dataclass
+class SystemConfig:
+    interval: float = 30  # seconds between readings of the Pi
+    max_cpu_temperature: float = 75  # °C, warning above: the Pi slows down at 80
+    max_disk: float = 90  # % used, warning above
+
+
+@dataclass
+class StorageConfig:
+    path: Path = Path("data")
+    average: int = 60  # seconds of readings averaged into one stored sample
+    flush_interval: float = 300
+
+
+@dataclass
+class Config:
+    server: ServerConfig = field(default_factory=ServerConfig)
+    hardware: HardwareConfig = field(default_factory=HardwareConfig)
+    sensors: SensorsConfig = field(default_factory=SensorsConfig)
+    relays: RelaysConfig = field(default_factory=RelaysConfig)
+    leds: LedsConfig = field(default_factory=LedsConfig)
+    lamp: LampConfig = field(default_factory=LampConfig)
+    fan: FanConfig | None = None  # no [fan] section, no fan
+    camera: CameraConfig = field(default_factory=CameraConfig)
+    system: SystemConfig = field(default_factory=SystemConfig)
+    storage: StorageConfig = field(default_factory=StorageConfig)
+
+
+def load(path: Path) -> Config:
+    with open(path, "rb") as f:
+        raw = tomllib.load(f)
+    return parse(raw)
+
+
+def parse(raw: dict) -> Config:
+    sensors = dict(raw.get("sensors", {}))
+    for kind, metrics in METRICS.items():
+        sensors[kind] = [I2CSensorConfig(**s) for s in sensors.get(kind, [])]
+        for s in sensors[kind]:
+            if unknown := set(s.offset) - metrics:
+                raise ValueError(f"sensor {s.name}: no {', '.join(sorted(unknown))} to offset")
+
+    leds = LedsConfig(**raw.get("leds", {}))
+    if unknown := set(leds.pins) - set(LED_ROLES):
+        raise ValueError(f"unknown led {', '.join(sorted(unknown))}, expected {', '.join(LED_ROLES)}")
+
+    lamp = dict(raw.get("lamp", {}))
+    for key in ("on", "off"):
+        if key in lamp:
+            lamp[key] = time.fromisoformat(lamp[key])
+    if lamp.get("mode", "auto") not in ("auto", "on", "off"):
+        raise ValueError(f"invalid lamp mode: {lamp['mode']}")
+
+    fan = FanConfig(**raw["fan"]) if "fan" in raw else None
+    if fan and not 0 <= fan.speed <= 100:
+        raise ValueError(f"invalid fan speed: {fan.speed}, expected 0-100")
+
+    storage = dict(raw.get("storage", {}))
+    if "path" in storage:
+        storage["path"] = Path(storage["path"])
+
+    return Config(
+        server=ServerConfig(**raw.get("server", {})),
+        hardware=HardwareConfig(**raw.get("hardware", {})),
+        sensors=SensorsConfig(**sensors),
+        relays=RelaysConfig(**raw.get("relays", {})),
+        leds=leds,
+        lamp=LampConfig(**lamp),
+        fan=fan,
+        camera=CameraConfig(**raw.get("camera", {})),
+        system=SystemConfig(**raw.get("system", {})),
+        storage=StorageConfig(**storage),
+    )

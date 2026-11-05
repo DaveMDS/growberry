@@ -1,0 +1,132 @@
+"""Simulated growbox, to run everything on a PC.
+
+A tiny thermal model: the lamp warms the box up and dries the air,
+with a slow exponential response, plus some sensor noise.
+"""
+
+import math
+import random
+import time
+
+from growberry.config import Config
+from growberry.hw import Hardware
+
+AMBIENT_T = 21.0  # °C with the lamp off
+LAMP_HEAT = 6.0  # °C added by the lamp at steady state
+TAU = 600.0  # seconds, thermal time constant of the box
+
+
+class FakeRelay:
+    def __init__(self, name: str):
+        self.name = name
+        self._on = False
+
+    @property
+    def is_on(self) -> bool:
+        return self._on
+
+    def on(self) -> None:
+        self._on = True
+
+    def off(self) -> None:
+        self._on = False
+
+
+class FakeLed(FakeRelay):
+    """Just remembers its state, like a relay."""
+
+
+class FakeFan:
+    """Like the Arctic P14 on the bench: stops below 10%, 1770 rpm at full speed."""
+
+    def __init__(self, name: str):
+        self.name = name
+        self.speed = 0
+
+    def set_speed(self, speed: int) -> None:
+        self.speed = speed
+
+    def read(self) -> dict[str, float]:
+        rpm = 0.0 if self.speed < 10 else 120 + 1650 * (self.speed - 10) / 90
+        return {"speed": float(self.speed), "rpm": float(round(rpm * random.gauss(1, 0.01)))}
+
+
+class FakeWorld:
+    def __init__(self, lamp: FakeRelay | None):
+        self.lamp = lamp
+        self.temperature = AMBIENT_T
+        self._last = time.monotonic()
+
+    def update(self) -> None:
+        now = time.monotonic()
+        dt, self._last = now - self._last, now
+        target = AMBIENT_T + (LAMP_HEAT if self.lamp_on else 0.0)
+        self.temperature += (target - self.temperature) * (1 - math.exp(-dt / TAU))
+
+    @property
+    def lamp_on(self) -> bool:
+        return self.lamp is not None and self.lamp.is_on
+
+
+class FakeBME280:
+    def __init__(self, world: FakeWorld, name: str, offset: float):
+        self.world = world
+        self.name = name
+        self.offset = offset  # warmer up high
+
+    def read(self) -> dict[str, float]:
+        self.world.update()
+        t = self.world.temperature + self.offset
+        return {
+            "temperature": round(t + random.gauss(0, 0.05), 2),
+            "humidity": round(65 - 2.5 * (t - AMBIENT_T) + random.gauss(0, 0.3), 2),
+            "pressure": round(1013 + 3 * math.sin(time.time() / 7200) + random.gauss(0, 0.05), 2),
+        }
+
+
+class FakeVEML6030:
+    def __init__(self, world: FakeWorld, name: str):
+        self.world = world
+        self.name = name
+
+    def read(self) -> dict[str, float]:
+        lux = 18000 if self.world.lamp_on else 3
+        return {"lux": round(max(0.0, lux * random.gauss(1, 0.01)), 1)}
+
+
+class FakeSystem:
+    """A quiet Pi, a bit warmer with the lamp on."""
+
+    name = "system"
+
+    def __init__(self, world: FakeWorld):
+        self.world = world
+        self.booted = time.time()
+        self.undervoltage_seen = False
+        self.network = "FakeNet"
+
+    def read(self) -> dict[str, float]:
+        return {
+            "cpu": round(max(0.0, random.gauss(8, 3)), 1),
+            "ram": round(22 + random.gauss(0, 0.3), 1),
+            "disk": 13.0,
+            "temperature": round(44 + (4 if self.world.lamp_on else 0) + random.gauss(0, 0.5), 1),
+            "wifi": float(round(random.gauss(-55, 2))),
+            "undervoltage": 0.0,
+        }
+
+
+def build(config: Config) -> Hardware:
+    relays = {name: FakeRelay(name) for name in config.relays.pins}
+    world = FakeWorld(relays.get(config.lamp.relay))
+    hw = Hardware(relays=relays, leds={name: FakeLed(name) for name in config.leds.pins})
+    for i, s in enumerate(config.sensors.bme280):
+        hw.sensors.append(FakeBME280(world, s.name, offset=1.5 * i))
+    for s in config.sensors.veml6030:
+        hw.sensors.append(FakeVEML6030(world, s.name))
+    hw.system = FakeSystem(world)
+    hw.sensors.append(hw.system)
+    if config.fan:
+        hw.fan = FakeFan("fan")
+        hw.sensors.append(hw.fan)
+    return hw

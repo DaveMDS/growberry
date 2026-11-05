@@ -1,0 +1,23 @@
+# Growberry service: sensors, lamp, timelapse, web dashboard on port 8090.
+#   sudo cp deploy/growberry.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now growberry
+#
+# Runs as user berry from the checkout in /home/berry/growberry
+# (uv sync --extra pi), with growberry.toml next to it. berry must be in the
+# i2c and gpio groups (sensors, relays, fan), video (vcgencmd) and
+# systemd-journal (logs in the dashboard).
+
+[Unit]
+Description=Growberry growbox service
+Wants=network-online.target
+After=network-online.target ustreamer.service
+
+[Service]
+User=berry
+WorkingDirectory=/home/berry/growberry
+ExecStart=/home/berry/growberry/.venv/bin/growberry -c growberry.toml
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

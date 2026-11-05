@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Growberry</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌱</text></svg>">
+  <link rel="stylesheet" href="/static/vendor/uPlot.min.css">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>🌱 Growberry</h1>
+    <span id="fake" class="badge" title="fake hardware: simulated sensors, relays, fan and camera" hidden>demo</span>
+    <div class="menu-wrap">
+      <span id="conn" class="conn" title="live connection lost, reconnecting">Offline</span>
+      <button id="status" class="status" aria-label="status" aria-controls="menu">–</button>
+      <button id="menu-btn" class="menu-btn" aria-label="menu" aria-haspopup="menu" aria-expanded="false" aria-controls="menu">⋮</button>
+      <div id="menu" class="menu" role="menu" hidden>
+        <ul id="menu-problems" class="problems"></ul>
+        <button role="menuitem" id="menu-logs">Logs</button>
+        <a role="menuitem" id="menu-ustreamer" target="_blank" rel="noopener" hidden>µStreamer ↗</a>
+        <hr>
+        <button role="menuitem" data-action="restart">Restart service</button>
+        <button role="menuitem" data-action="reboot">Reboot</button>
+        <button role="menuitem" data-action="poweroff" class="danger">Shut down</button>
+      </div>
+    </div>
+  </header>
+  <p id="notice" class="notice" hidden></p>
+
+  <main>
+    <section class="cards">
+      <article id="climate" class="card climate"></article>
+
+      <article class="card lamp">
+        <h2>Lamp</h2>
+        <div class="lamp-state"><span id="lamp-bulb" class="bulb"></span><span id="lamp-label">–</span><div id="light"></div></div>
+        <div class="modes" role="group" aria-label="lamp mode">
+          <button data-mode="auto">Auto</button>
+          <button data-mode="on">On</button>
+          <button data-mode="off">Off</button>
+        </div>
+        <p class="muted" id="lamp-schedule"></p>
+      </article>
+
+      <article class="card fan" id="fan-card" hidden>
+        <h2>Fan</h2>
+        <div id="fan"></div>
+        <div class="fan-speed">
+          <input id="fan-speed" type="range" min="0" max="100" step="5" value="0" aria-label="fan speed">
+          <output id="fan-speed-label" for="fan-speed">–</output>
+        </div>
+      </article>
+
+      <article class="card">
+        <h2 class="card-title"><span>System</span><span class="uptime" id="uptime"></span></h2>
+        <div id="system"></div>
+      </article>
+    </section>
+
+    <section class="split">
+      <article class="plants card">
+        <h2>Plants</h2>
+        <div id="pots" class="pots"></div>
+        <div class="season-head">
+          <h2 id="season-year"></h2>
+          <div class="modes" role="group" aria-label="year">
+            <button id="season-prev" aria-label="previous year">‹</button>
+            <button id="season-next" aria-label="next year">›</button>
+          </div>
+        </div>
+        <div id="season" class="season" aria-label="this year"></div>
+      </article>
+
+      <article class="camera card" id="camera-card" hidden>
+        <div class="card-head">
+          <h2>Camera</h2>
+          <select id="tl-day" aria-label="live or day"></select>
+        </div>
+        <div class="player paused" id="player" hidden>
+          <img id="camera" alt="growbox camera, live">
+          <img id="tl-frame" alt="timelapse frame">
+          <div class="controls">
+            <button id="tl-play" class="ctl tl" aria-label="play">▶</button>
+            <input id="tl-slider" class="tl" type="range" min="0" max="0" value="0" aria-label="frame">
+            <span id="tl-time" class="ctl-time tl">–</span>
+            <span class="live-badge live-only">Live</span>
+            <span id="last-shot" class="ctl-time live-only"></span>
+            <button id="tl-speed" class="ctl tl" aria-label="playback speed">10 fps</button>
+            <button id="camera-full" class="ctl" aria-label="full screen" title="Full screen (double click)">
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                <path class="enter" d="M1 5V1h4M11 1h4v4M15 11v4h-4M5 15H1v-4"/>
+                <path class="exit" d="M5 1v4H1M15 5h-4V1M11 15v-4h4M1 11h4v4"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section class="charts card">
+      <div class="charts-head">
+        <h2>History</h2>
+        <div class="modes" id="chart-sets" role="group" aria-label="charts">
+          <button data-set="growbox">Growbox</button>
+          <button data-set="system">System</button>
+        </div>
+        <div class="modes" id="ranges" role="group" aria-label="time range">
+          <button data-hours="1">1h</button>
+          <button data-hours="6">6h</button>
+          <button data-hours="24">24h</button>
+          <button data-hours="168">7d</button>
+        </div>
+      </div>
+      <div id="charts-growbox" data-set="growbox">
+        <div id="chart-temperature" class="chart"></div>
+        <div id="chart-humidity" class="chart"></div>
+        <div id="chart-light" class="chart"></div>
+        <div id="chart-fan" class="chart" hidden></div>
+      </div>
+      <div id="charts-system" data-set="system" hidden>
+        <div id="chart-load" class="chart"></div>
+        <div id="chart-cpu-temperature" class="chart"></div>
+        <div id="chart-wifi" class="chart"></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="plant-dialog">
+    <div class="card-head">
+      <h2 id="pd-title"></h2>
+      <button class="close" id="pd-close" aria-label="close">✕</button>
+    </div>
+
+    <div class="tabs" id="pd-tabs" role="tablist">
+      <button type="button" role="tab" data-tab="edit">Edit</button>
+      <button type="button" role="tab" data-tab="events">Events</button>
+      <button type="button" role="tab" data-tab="end">End</button>
+    </div>
+
+    <div class="pd-panel" data-tab="edit" role="tabpanel">
+      <form id="pd-form" class="pd-form">
+        <label>Name <input name="name" required></label>
+        <label>Variety <input name="variety"></label>
+        <label>Sown <input name="sown" type="date" required></label>
+        <label>Days to harvest <input name="days_to_harvest" type="number" min="1" placeholder="from the seed packet"></label>
+        <div class="field">Pots <div class="picks" id="pd-pots"></div></div>
+        <div class="field">Color <div class="swatches" id="pd-colors"></div></div>
+        <label class="wide">Notes <textarea name="notes" rows="2"></textarea></label>
+        <button class="primary">Save</button>
+      </form>
+    </div>
+
+    <div class="pd-panel" data-tab="events" role="tabpanel">
+      <form id="pd-event" class="pd-row">
+        <select name="kind" aria-label="event"></select>
+        <input name="day" type="date" aria-label="day" required>
+        <input name="note" placeholder="note" aria-label="note">
+        <button>Add</button>
+      </form>
+      <ol id="pd-diary" class="diary"></ol>
+    </div>
+
+    <div class="pd-panel" data-tab="end" role="tabpanel">
+      <form id="pd-end" class="pd-row">
+        <select name="outcome" aria-label="outcome"></select>
+        <input name="day" type="date" aria-label="day" required>
+        <button>End</button>
+        <button type="button" id="pd-delete" class="danger">Delete</button>
+      </form>
+      <p class="muted">End frees the pot and keeps the plant in the history. Delete forgets it, for mistakes.</p>
+    </div>
+    <p id="pd-error" class="error" hidden></p>
+  </dialog>
+
+  <dialog id="logs-dialog" class="logs-dialog">
+    <div class="card-head">
+      <h2>Logs</h2>
+      <div class="logs-filters">
+        <select id="logs-unit" aria-label="service"><option value="">All</option></select>
+        <label class="check"><input type="checkbox" id="logs-warnings"> Warnings only</label>
+        <button class="close" id="logs-close" aria-label="close">✕</button>
+      </div>
+    </div>
+    <div id="logs" class="logs">
+      <button id="logs-older" class="older" hidden>Load older</button>
+      <ol id="logs-lines"></ol>
+    </div>
+    <p id="logs-error" class="error" hidden></p>
+  </dialog>
+
+  <script src="/static/vendor/uPlot.iife.min.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
