@@ -7,6 +7,7 @@ from growberry import hw, logs
 from growberry.camera import Camera
 from growberry.config import Config
 from growberry.fan import Fan
+from growberry.heater import Heater
 from growberry.lamp import Lamp
 from growberry.live import Live
 from growberry.plants import Plants
@@ -28,6 +29,11 @@ class Growberry:
         self.sampler = Sampler(self.hw, self.storage, self.live, config.sensors.interval,
                                config.system.interval, config.storage.average, config.storage.flush_interval)
         self.lamp = Lamp(self.hw.relays[config.lamp.relay], config.lamp, self.live)
+        self.heater = None
+        if config.heater:
+            self.heater = Heater(self.hw.relays[config.heater.relay], config.heater,
+                                 [s.name for s in config.sensors.bme280], self.live,
+                                 light_on=lambda: self.lamp.relay.is_on)
         self.fan = Fan(self.hw.fan, config.fan.speed, self.live) if self.hw.fan else None
         self.camera = None
         if config.camera.enabled:
@@ -46,7 +52,9 @@ class Growberry:
         self.lamp.apply()
         if self.fan:
             self.fan.apply()
-        loops ={"lamp": self.lamp.run(), "sampler": self.sampler.run(), "status": self.status.run()}
+        loops = {"lamp": self.lamp.run(), "sampler": self.sampler.run(), "status": self.status.run()}
+        if self.heater:
+            loops["heater"] = self.heater.run()
         if self.camera:
             loops["camera"] = self.camera.run()
         self._tasks = [asyncio.create_task(self._guard(name, loop)) for name, loop in loops.items()]
@@ -66,6 +74,11 @@ class Growberry:
         found += [("error", f"sensor {name} not responding") for name in sorted(self.sampler.failing)]
         if self.lamp.mode != "auto":
             found.append(("warning", f"lamp forced {self.lamp.mode}"))
+        if self.heater and self.heater.mode == "on":
+            held = self.heater.blocked
+            found.append(("warning", f"heater on, held off: {held}" if held else "heater forced on"))
+        elif self.heater and self.heater.mode == "auto" and self.heater.hot:
+            found.append(("warning", f"heater held off: {self.heater.blocked}"))
         if self.camera and self.camera.failing:
             found.append(("warning", "camera not responding"))
         return found + self.system_problems()

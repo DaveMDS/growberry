@@ -16,7 +16,7 @@ def test_example_config():
     assert cfg.server.port == 8090
     assert [(s.name, s.address) for s in cfg.sensors.bme280] == [("bottom", 0x76), ("top", 0x77)]
     assert [(s.name, s.address) for s in cfg.sensors.veml6030] == [("light", 0x48)]
-    assert cfg.relays.pins == {"lamp": 22}
+    assert cfg.relays.pins == {"lamp": 22, "heater": 27}
     assert cfg.relays.active_high is True
     assert cfg.leds.pins == {"heartbeat": 6, "ok": 13, "warning": 19, "error": 26}
     assert (cfg.lamp.mode, cfg.lamp.on, cfg.lamp.off) == ("auto", time(6, 0), time(0, 0))
@@ -50,6 +50,25 @@ def test_lamp_times():
 def test_invalid_lamp_mode():
     with pytest.raises(ValueError, match="lamp mode"):
         config.parse({"lamp": {"mode": "dim"}})
+
+
+def test_heater_defaults():
+    cfg = config.parse({"relays": {"pins": {"heater": 27}}, "heater": {}})
+    assert cfg.heater == config.HeaterConfig(relay="heater", mode="off", day=24, night=20, hysteresis=0.5,
+                                             max_temperature=28)
+    assert config.parse({}).heater is None  # no section, no heater
+
+
+@pytest.mark.parametrize("heater, error", [
+    ({"relay": "boiler"}, "heater relay boiler"),
+    ({"mode": "max"}, "heater mode"),
+    ({"hysteresis": 0}, "hysteresis"),
+    ({"day": 27.8}, "too close to max_temperature"),
+    ({"night": 30}, "too close to max_temperature"),
+])
+def test_invalid_heater(heater, error):
+    with pytest.raises(ValueError, match=error):
+        config.parse({"relays": {"pins": {"heater": 27}}, "heater": heater})
 
 
 def test_fan_defaults():

@@ -148,3 +148,14 @@ def test_fake_lamp_warms_the_box(monkeypatch):
     clock[0] = 20 * fake.TAU
     world.update()
     assert world.temperature == pytest.approx(fake.AMBIENT_T, abs=0.01)
+
+
+def test_fake_heater_warms_the_box(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(fake.time, "monotonic", lambda: clock[0])
+    heater = fake.FakeRelay("heater")
+    world = fake.FakeWorld(fake.FakeRelay("lamp"), heater)
+    heater.on()
+    clock[0] = 10 * fake.TAU
+    world.update()
+    assert world.temperature == pytest.approx(fake.AMBIENT_T + fake.HEATER_HEAT, abs=0.01)

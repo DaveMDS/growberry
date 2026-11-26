@@ -34,8 +34,8 @@ Wiring (Pi header pin / BCM):
 |---|---|
 | pin 2 (5 V), pin 6 (GND) | relay board DC+, DC− |
 | pin 15 (GPIO 22) | relay CH1: lamp (LED, 230 V) |
-| pin 13 (GPIO 27) | relay CH2: free |
-| pin 11 (GPIO 17) | relay CH3: free (heater, to come) |
+| pin 13 (GPIO 27) | relay CH2: heater (tubular, 135 W, 230 V) |
+| pin 11 (GPIO 17) | relay CH3: free |
 | pin 16 (GPIO 23) | relay CH4: free |
 | pin 17 (3.3 V), 25 (GND), 3 (SDA), 5 (SCL) | Qwiic chain: pHAT, 2× BME280, VEML6030 |
 | pin 31, 33, 35, 37 (GPIO 6, 13, 19, 26), 39 (GND) | status LEDs, resistors on board, active high: green heartbeat, green ok, yellow warning, red error |
@@ -84,6 +84,16 @@ A single Python asyncio service (`growberry`), run by systemd:
   seconds to spare the SD card
 - **lamp**: photoperiod schedule (`lamp.on` → `lamp.off`, may cross midnight)
   with manual override: mode `auto` / `on` / `off`
+- **heater**: a 135 W tubular heater on the floor between the pots, with
+  its own thermal cut-off (undeclared temperature). Mode `auto` / `on` /
+  `off`: in auto a thermostat keeps the mean of the climate sensors at
+  `heater.day` while the lamp is on and `heater.night` while it is off,
+  with `heater.hysteresis` (0.5 °C: on under target − 0.25, off over
+  target + 0.25). In a 20 °C room, with the rear intake closed, it barely
+  gets the box over 23 °C (November 2026). In any mode it is held off while
+  the hottest climate sensor is at or over `heater.max_temperature` (28 °C),
+  until it cools down 1 °C under it, and while no fresh temperature reading
+  comes in. Optional: no `[heater]` section, no heater
 - **camera**: µStreamer owns the webcam and serves the live MJPEG stream;
   the service grabs a frame from its `/snapshot` every `camera.interval`
   seconds into `data/snapshots/<day>/<HHMMSS>.jpg`, only while the lamp is on
@@ -100,8 +110,9 @@ A single Python asyncio service (`growberry`), run by systemd:
 - **status**: the service health in three levels, ok / warning / error,
   from the problems found every second: a background loop crashed or
   a sensor not responding, undervoltage now (error), the lamp forced on
-  or off, the camera failing twice in a row (after a failure it retries
-  in 30 s), undervoltage since boot, CPU temperature or disk use over
+  or off, the heater on or held off, the camera failing twice in a row
+  (after a failure it retries in 30 s), undervoltage since boot, CPU
+  temperature or disk use over
   `system.max_cpu_temperature` / `system.max_disk` (warning).
   Shown in the dashboard and by the status LEDs: a traffic light lighting
   the worst level, and a heartbeat blinking at 0.5 Hz while the event
@@ -118,10 +129,16 @@ A single Python asyncio service (`growberry`), run by systemd:
   the process, kept in memory. No access log: one line per request
   drowned everything else
 - **web**: FastAPI, a static dashboard (plain JS, [uPlot](https://github.com/leeoniya/uPlot)
-  vendored) with live values over Server-Sent Events; the camera card
+  vendored) with live values over Server-Sent Events; the climate card
+  shows the mean of the BME280s, each sensor and its offset in a tooltip
+  (hover or tap); the camera card
   shows the live stream or plays back the frames of a day in the browser,
   with the controls over the image and full screen; the menu also links
-  to µStreamer's own page
+  to µStreamer's own page. History in three tabs: overview (mean
+  temperature and humidity, VPD, light), growbox (every sensor, pressure
+  too) and system; light periods shaded behind, heater periods as a strip
+  along the bottom of the temperature charts. Means and VPD (vapour
+  pressure deficit, Tetens formula) are computed in the browser
 - **fan**: set by hand from the dashboard for now (`fan.speed` at start,
   stopped when the service stops). Hardware PWM at 25 kHz through sysfs,
   never disabled (its idle output, low, would mean full speed). Also a
@@ -137,6 +154,7 @@ A single Python asyncio service (`growberry`), run by systemd:
 | `GET /api/frames` | days with timelapse frames, newest first |
 | `GET /api/frames/{day}` | frames of a day (`YYYY-MM-DD`), oldest first |
 | `POST /api/lamp` `{"mode": "auto"\|"on"\|"off"}` | set lamp mode |
+| `POST /api/heater` `{"mode": "auto"\|"on"\|"off"}` | set heater mode |
 | `POST /api/fan` `{"speed": 0-100}` | set the fan speed (%) |
 | `GET /api/logs?unit=&warnings=&before=&n=200` | last log entries (before a time), oldest first |
 | `GET /api/logs/follow?unit=&warnings=&after=` | SSE: new log entries (after a cursor) |
@@ -164,7 +182,8 @@ uv run growberry                        # http://localhost:8090
 ```
 
 Tests cover the backend: sensor drivers (BME280 checked against Bosch's
-reference code), fan, photoperiod, storage, camera, sampler, plants and HTTP API.
+reference code), fan, photoperiod, heater thermostat, storage, camera,
+sampler, plants and HTTP API.
 
 ```sh
 uv run pytest
@@ -242,8 +261,13 @@ Next:
 
 - final layout in the growbox
 - timelapse video: assemble a day/period of frames with ffmpeg
-- fan and heater (CH3) with automatic rules on temperature/humidity;
-  decide what the fan does when the service stops or crashes
+- heater targets: 24/20 °C to start, find out what it really reaches; a
+  heat mat under the pots, or a sensor outside the tent for the room
+- fan with automatic rules on temperature/humidity; decide what the fan
+  does when the service stops or crashes. With the rear intake closed the
+  tent is nearly airtight: over ~30% the fan only sucks the walls in and
+  strains, so cap the automatic speed (~25%) and open the intake for more
+  air exchange
 - photoperiod still to decide (depends on the plants), 18/6 for now
 
 ## License

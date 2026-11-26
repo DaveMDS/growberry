@@ -32,6 +32,7 @@ active_high = true  # SSR input logic, verified: GPIO high = relay on
 
 [relays.pins]  # name = BCM pin, as wired (Joy-IT datasheet): CH1=22 CH2=27 CH3=17 CH4=23
 lamp = 22
+heater = 27
 
 [leds]  # status LEDs on the GPIO header (growberry.status), all optional
 active_high = true  # verified: GPIO high = LED on
@@ -47,6 +48,14 @@ relay = "lamp"
 mode = "auto"  # auto | on | off
 on = "06:00"
 off = "00:00"  # 18/6 photoperiod, may cross midnight
+
+[heater]  # 230 V tubular heater, 135 W, with its own thermal cut-off
+relay = "heater"
+mode = "auto"  # auto | on | off, at start
+day = 24  # °C, auto mode target with the lamp on, on the mean of the climate sensors
+night = 20  # °C, with the lamp off
+hysteresis = 0.5  # °C: on under target - 0.25, off over target + 0.25
+max_temperature = 28  # °C on the hottest climate sensor: held off at or over, in any mode
 
 [fan]  # 4-pin PWM fan, circuit in docs/fan-circuit.html; on the Pi needs the PWM overlay (README)
 pwm_channel = 0  # PWM0, on GPIO 18

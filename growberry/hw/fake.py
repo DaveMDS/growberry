@@ -1,6 +1,6 @@
 """Simulated growbox, to run everything on a PC.
 
-A tiny thermal model: the lamp warms the box up and dries the air,
+A tiny thermal model: the lamp and the heater warm the box up and dry the air,
 with a slow exponential response, plus some sensor noise.
 """
 
@@ -11,8 +11,12 @@ import time
 from growberry.config import Config
 from growberry.hw import Hardware
 
-AMBIENT_T = 21.0  # °C with the lamp off
-LAMP_HEAT = 6.0  # °C added by the lamp at steady state
+# like the real box: a 20 °C room, the LED lamp barely warms it up, the
+# 135 W heater +2..3 °C (tried in November 2026); a bit more here, so the
+# auto mode reaches the default targets
+AMBIENT_T = 20.0  # °C with the lamp off
+LAMP_HEAT = 1.0  # °C added by the lamp at steady state
+HEATER_HEAT = 4.5  # °C added by the heater at steady state
 TAU = 600.0  # seconds, thermal time constant of the box
 
 
@@ -52,8 +56,9 @@ class FakeFan:
 
 
 class FakeWorld:
-    def __init__(self, lamp: FakeRelay | None):
+    def __init__(self, lamp: FakeRelay | None, heater: FakeRelay | None = None):
         self.lamp = lamp
+        self.heater = heater
         self.temperature = AMBIENT_T
         self._last = time.monotonic()
 
@@ -61,6 +66,8 @@ class FakeWorld:
         now = time.monotonic()
         dt, self._last = now - self._last, now
         target = AMBIENT_T + (LAMP_HEAT if self.lamp_on else 0.0)
+        if self.heater is not None and self.heater.is_on:
+            target += HEATER_HEAT
         self.temperature += (target - self.temperature) * (1 - math.exp(-dt / TAU))
 
     @property
@@ -118,10 +125,10 @@ class FakeSystem:
 
 def build(config: Config) -> Hardware:
     relays = {name: FakeRelay(name) for name in config.relays.pins}
-    world = FakeWorld(relays.get(config.lamp.relay))
+    world = FakeWorld(relays.get(config.lamp.relay), relays.get(config.heater.relay) if config.heater else None)
     hw = Hardware(relays=relays, leds={name: FakeLed(name) for name in config.leds.pins})
     for i, s in enumerate(config.sensors.bme280):
-        hw.sensors.append(FakeBME280(world, s.name, offset=1.5 * i))
+        hw.sensors.append(FakeBME280(world, s.name, offset=0.3 * i))
     for s in config.sensors.veml6030:
         hw.sensors.append(FakeVEML6030(world, s.name))
     hw.system = FakeSystem(world)

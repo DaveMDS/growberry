@@ -7,6 +7,7 @@
   --accent: #3f8f4a;
   --lamp: #f2b705;
   --lamp-band: rgba(242, 183, 5, 0.12);
+  --heat: #e0502a;
   --grid: rgba(0, 0, 0, 0.07);
   --s1: #1f8a9e;
   --s2: #e0663a;
@@ -196,18 +197,41 @@ main {
 .metric.na .unit { display: none; }
 .muted { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
 
-.climate { grid-column: span 2; }
-.climate-grid { display: grid; grid-template-columns: 1fr repeat(var(--sensors), auto); column-gap: 24px; align-items: baseline; }
-.climate-grid h2:not(:first-child) { text-align: right; }
-.climate-grid .metric { justify-content: flex-end; }
-@media (max-width: 480px) { .climate { grid-column: auto; } }
+/* a row with details in a tooltip: on hover, keyboard focus or tap */
+.tipped { position: relative; cursor: default; border-radius: 4px; }
+.tipped:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tip {
+  display: none;
+  position: absolute;
+  z-index: 5;
+  top: 100%;
+  right: 0;
+  margin-top: 4px;
+  padding: 8px 10px;
+  grid-template-columns: repeat(3, auto);
+  column-gap: 12px;
+  row-gap: 2px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+  font-size: 13px;
+  white-space: nowrap;
+}
+@media (hover: hover) { .tipped:hover .tip { display: grid; } }
+.tipped.open .tip, .tipped:focus-visible .tip { display: grid; }
+.tip .tip-value { text-align: right; font-variant-numeric: tabular-nums; }
+.tip .tip-offset { color: var(--muted); }
 
 .lamp-state { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 600; margin-bottom: 12px; }
 .bulb { width: 18px; height: 18px; border-radius: 50%; background: var(--border); }
 .bulb.on { background: var(--lamp); box-shadow: 0 0 14px var(--lamp); }
 #light { margin-left: auto; }
 
-.fan[hidden], .chart[hidden] { display: none; }
+.heater .bulb.on { background: var(--heat); box-shadow: 0 0 14px var(--heat); }
+.heater .held { color: var(--warning); }
+
+.fan[hidden], .heater[hidden], .chart[hidden] { display: none; }
 .fan-speed { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 .fan-speed input { flex: 1; min-width: 0; accent-color: var(--accent); }
 .fan-speed output { min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; }

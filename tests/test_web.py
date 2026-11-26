@@ -54,6 +54,8 @@ def test_info(app):
         "offsets": {"bottom": {}, "top": {"temperature": 0.24, "humidity": -1.6}, "light": {}},
         "relays": ["lamp", "heater"],
         "lamp_relay": "lamp",
+        "heater": False,
+        "heater_relay": None,
         "fan": False,
         "stream_url": None,  # no µStreamer with fake hardware
         "plants": {
@@ -109,6 +111,46 @@ def test_no_fan(app):
     with client:
         assert client.post("/api/fan", json={"speed": 60}).status_code == 404
         assert "fan" not in client.get("/api/state").json()
+
+
+def test_heater_mode(app):
+    client, gb = app(heater={"mode": "off"})
+    with client:
+        info = client.get("/api/info").json()
+        assert (info["heater"], info["heater_relay"]) == (True, "heater")
+        assert client.get("/api/state").json()["heater"]["mode"] == "off"  # from the config
+        gb.live.update(readings={"ts": time.time(), "values": {"bottom.temperature": 21.0}})
+        r = client.post("/api/heater", json={"mode": "on"})
+        assert r.status_code == 200 and r.json()["on"] is True and r.json()["mode"] == "on"
+        assert gb.hw.relays["heater"].is_on
+
+        assert client.post("/api/heater", json={"mode": "max"}).status_code == 400
+        assert client.post("/api/heater", json={}).status_code == 422
+        assert gb.heater.mode == "on"
+
+        r = client.post("/api/heater", json={"mode": "auto"})
+        assert r.json()["mode"] == "auto" and r.json()["target"] in (24, 20)
+
+
+def test_no_heater(app):
+    client, _ = app()
+    with client:
+        assert client.post("/api/heater", json={"mode": "on"}).status_code == 404
+        assert "heater" not in client.get("/api/state").json()
+
+
+@pytest.mark.parametrize("mode, temperature, problems", [
+    ("off", 30.0, []),
+    ("auto", 22.0, []),
+    ("auto", 28.5, [("warning", "heater held off: over 28 °C")]),
+    ("on", 22.0, [("warning", "heater forced on")]),
+    ("on", 28.5, [("warning", "heater on, held off: over 28 °C")]),
+])
+def test_heater_problems(app, mode, temperature, problems):
+    _, gb = app(lamp={"mode": "auto"}, heater={"mode": mode})
+    gb.live.update(readings={"ts": time.time(), "values": {"top.temperature": temperature}})
+    gb.heater.apply()
+    assert gb.problems() == problems
 
 
 def test_status(app):

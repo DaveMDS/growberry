@@ -65,6 +65,16 @@ class LampConfig:
 
 
 @dataclass
+class HeaterConfig:
+    relay: str = "heater"
+    mode: str = "off"  # auto | on | off, at start
+    day: float = 24  # °C, auto mode target with the lamp on, on the mean of the climate sensors
+    night: float = 20  # °C, with the lamp off
+    hysteresis: float = 0.5  # °C, on under target - half of it, off over target + half
+    max_temperature: float = 28  # °C on the hottest climate sensor: held off at or over
+
+
+@dataclass
 class FanConfig:
     pwm_channel: int = 0  # PWM0, on GPIO 18 with dtoverlay=pwm,pin=18,func=2
     tach_pin: int = 24
@@ -103,6 +113,7 @@ class Config:
     relays: RelaysConfig = field(default_factory=RelaysConfig)
     leds: LedsConfig = field(default_factory=LedsConfig)
     lamp: LampConfig = field(default_factory=LampConfig)
+    heater: HeaterConfig | None = None  # no [heater] section, no heater
     fan: FanConfig | None = None  # no [fan] section, no fan
     camera: CameraConfig = field(default_factory=CameraConfig)
     system: SystemConfig = field(default_factory=SystemConfig)
@@ -134,6 +145,19 @@ def parse(raw: dict) -> Config:
     if lamp.get("mode", "auto") not in ("auto", "on", "off"):
         raise ValueError(f"invalid lamp mode: {lamp['mode']}")
 
+    relays = RelaysConfig(**raw.get("relays", {}))
+    heater = HeaterConfig(**raw["heater"]) if "heater" in raw else None
+    if heater:
+        if heater.relay not in relays.pins:
+            raise ValueError(f"heater relay {heater.relay} not in [relays.pins]")
+        if heater.mode not in ("auto", "on", "off"):
+            raise ValueError(f"invalid heater mode: {heater.mode}")
+        if heater.hysteresis <= 0:
+            raise ValueError(f"invalid heater hysteresis: {heater.hysteresis}, expected > 0")
+        for target in (heater.day, heater.night):
+            if target + heater.hysteresis / 2 >= heater.max_temperature:
+                raise ValueError(f"heater target {target:g} °C too close to max_temperature")
+
     fan = FanConfig(**raw["fan"]) if "fan" in raw else None
     if fan and not 0 <= fan.speed <= 100:
         raise ValueError(f"invalid fan speed: {fan.speed}, expected 0-100")
@@ -146,9 +170,10 @@ def parse(raw: dict) -> Config:
         server=ServerConfig(**raw.get("server", {})),
         hardware=HardwareConfig(**raw.get("hardware", {})),
         sensors=SensorsConfig(**sensors),
-        relays=RelaysConfig(**raw.get("relays", {})),
+        relays=relays,
         leds=leds,
         lamp=LampConfig(**lamp),
+        heater=heater,
         fan=fan,
         camera=CameraConfig(**raw.get("camera", {})),
         system=SystemConfig(**raw.get("system", {})),

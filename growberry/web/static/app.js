@@ -3,8 +3,8 @@
 const $ = (sel) => document.querySelector(sel);
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-const UNITS = { temperature: "°C", humidity: "%", pressure: "hPa", lux: "lx", cpu: "%", ram: "%", disk: "%", wifi: "dBm", rpm: "rpm" };
-const DIGITS = { temperature: 1, humidity: 0, pressure: 0, lux: 0, cpu: 0, ram: 0, disk: 0, wifi: 0, rpm: 0 };
+const UNITS = { temperature: "°C", humidity: "%", pressure: "hPa", vpd: "kPa", lux: "lx", cpu: "%", ram: "%", disk: "%", wifi: "dBm", rpm: "rpm" };
+const DIGITS = { temperature: 1, humidity: 0, pressure: 0, vpd: 2, lux: 0, cpu: 0, ram: 0, disk: 0, wifi: 0, rpm: 0 };
 // the system card: metric, label
 const SYSTEM = [["cpu", "CPU"], ["ram", "RAM"], ["disk", "disk"], ["temperature", "CPU temp"], ["wifi", "Wi-Fi"]];
 // x axis ticks: whole minutes and up, labels are HH:MM
@@ -16,6 +16,18 @@ let booted = null; // the Pi, epoch seconds
 // history in uPlot column layout: ts[] plus one aligned array per key
 let hist = { ts: [], series: {} };
 const charts = [];
+
+// of the values there, null if none
+function mean(values) {
+  const v = values.filter((x) => x != null);
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+}
+
+// vapour pressure deficit of the air, kPa, from °C and % (Tetens)
+function vpd(t, rh) {
+  if (t == null || rh == null) return null;
+  return 0.6108 * Math.exp((17.27 * t) / (t + 237.3)) * (1 - rh / 100);
+}
 
 function fmt(value, metric) {
   return value == null ? "–" : value.toFixed(DIGITS[metric] ?? 1);
@@ -47,28 +59,61 @@ function fmtOffset(value) {
   return `${value < 0 ? "−" : "+"}${Math.abs(value).toFixed(2)}`;
 }
 
-// the calibration offset from the config, as a tooltip on the value
-function offsetTitle(name, metric) {
+// the calibration offset from the config
+function offsetText(name, metric) {
   const v = info.offsets[name]?.[metric];
-  return v === undefined ? "no offset" : `offset ${fmtOffset(v)} ${UNITS[metric]}`;
+  return v === undefined ? "no offset" : `offset ${fmtOffset(v)}`;
 }
 
-// one card for all climate sensors: metrics on the rows, sensors on the columns
+// the climate card: the mean of the sensors; each of them, with its
+// offset, in a tooltip (hover, or tap on touch screens)
 const CLIMATE = [["temperature", false], ["humidity", false], ["pressure", true]];
 
-function climateGrid() {
-  const head = info.climate.map((name) => `<h2>${name}</h2>`).join("");
-  const rows = CLIMATE.map(([metric, small]) => `<span>${metric}</span>` + info.climate.map((name) =>
-    `<div class="metric" data-sensor="${name}" title="${offsetTitle(name, metric)}">${metricValue(name, metric, small)}</div>`).join("")).join("");
-  return `<div class="climate-grid" style="--sensors: ${info.climate.length}"><h2>Climate</h2>${head}${rows}</div>`;
+function climateCard() {
+  const rows = CLIMATE.map(([metric, small]) => {
+    const sensors = info.climate.map((name) => `<span>${name}</span>
+      <span class="tip-value" data-key="${name}.${metric}">–</span>
+      <span class="tip-offset">${offsetText(name, metric)}</span>`).join("");
+    return `<div class="metric tipped" tabindex="0" data-climate="${metric}" aria-describedby="tip-${metric}">
+      <span>${metric}</span><span>${metricValue("climate", metric, small)}</span>
+      <div class="tip" role="tooltip" id="tip-${metric}">${sensors}</div>
+    </div>`;
+  });
+  return `<h2>Climate</h2>${rows.join("")}`;
+}
+
+function showClimate(values) {
+  for (const row of document.querySelectorAll("[data-climate]")) {
+    const metric = row.dataset.climate;
+    const avg = mean(info.climate.map((name) => values[`${name}.${metric}`]));
+    row.classList.toggle("na", avg == null);
+    row.querySelector(".value").textContent = avg == null ? "N/A" : fmt(avg, metric);
+    for (const el of row.querySelectorAll(".tip-value")) {
+      const v = values[el.dataset.key];
+      el.textContent = v == null ? "N/A" : `${v.toFixed(DIGITS[metric] + 1)} ${UNITS[metric]}`;
+    }
+  }
+}
+
+// tooltips open on hover (CSS), and on click or tap, closed by another one
+function setupTips() {
+  document.addEventListener("click", (e) => {
+    const tipped = e.target.closest(".tipped");
+    for (const el of document.querySelectorAll(".tipped.open")) if (el !== tipped) el.classList.remove("open");
+    tipped?.classList.toggle("open");
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") for (const el of document.querySelectorAll(".tipped.open")) el.classList.remove("open");
+  });
 }
 
 function buildCards() {
-  $("#climate").innerHTML = climateGrid();
+  $("#climate").innerHTML = climateCard();
   $("#light").innerHTML = info.light.map((name) => metricRow(name, "lux", false, "")).join("");
   $("#system").innerHTML = SYSTEM.map(([metric, label]) => metricRow("system", metric, true, label)).join("");
   $("#fan").innerHTML = metricRow("fan", "rpm", false, "speed");
   $("#fan-card").hidden = !info.fan;
+  $("#heater-card").hidden = !info.heater;
   $("#fake").hidden = !info.fake;
 }
 
@@ -83,6 +128,7 @@ function showReadings({ values }) {
     row.classList.toggle("na", missing);
     el.textContent = missing ? "N/A" : fmt(values[el.dataset.key], el.dataset.key.split(".")[1]);
   }
+  showClimate(values);
 }
 
 function showLamp(lamp) {
@@ -92,6 +138,32 @@ function showLamp(lamp) {
     b.classList.toggle("active", b.dataset.mode === lamp.mode);
   }
   $("#lamp-schedule").textContent = `Light period ${lamp.schedule.on} → ${lamp.schedule.off}`;
+}
+
+// on, off, or held off by the safety limit while it should heat
+function showHeater(heater) {
+  const held = Boolean(heater.blocked) && heater.mode !== "off" && !heater.on;
+  $("#heater-bulb").classList.toggle("on", heater.on);
+  $("#heater-label").textContent = heater.on ? "On" : held ? "Held off" : "Off";
+  $("#heater-label").classList.toggle("held", held);
+  for (const b of document.querySelectorAll(".heater .modes button")) {
+    b.classList.toggle("active", b.dataset.mode === heater.mode);
+  }
+  // in auto, both targets, the one in use in bold
+  const target = (label, value, used) => used ? `<b>${label} ${value} °C</b>` : `${label} ${value} °C`;
+  $("#heater-note").innerHTML = held ? `Held off: ${esc(heater.blocked)}`
+    : heater.mode === "auto" ? `${target("Light", heater.day, heater.light)} · ${target("dark", heater.night, !heater.light)}`
+    : `Safety: off over ${heater.max_temperature} °C`;
+  $("#heater-note").title = `light ${heater.day} °C, dark ${heater.night} °C; safety: off over ${heater.max_temperature} °C`;
+}
+
+async function setHeaterMode(mode) {
+  const r = await fetch("/api/heater", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode }),
+  });
+  if (r.ok) showHeater(await r.json());
 }
 
 function fmtFanSpeed(speed) {
@@ -119,6 +191,7 @@ function apply(msg) {
   if (msg.readings) showReadings(msg.readings);
   if (msg.sample) appendHistory(msg.sample.ts, msg.sample.values);  // the stored averages
   if (msg.lamp) showLamp(msg.lamp);
+  if (msg.heater) showHeater(msg.heater);
   if (msg.fan) showFan(msg.fan);
   if (msg.snapshot) addFrame(msg.snapshot);
   if (msg.pots) showPots(msg.pots);
@@ -334,17 +407,13 @@ function setupLogs() {
 
 // ---- charts -------------------------------------------------------------
 
-function lampKey() {
-  return `${info.lamp_relay}.on`;
-}
+const HEATER_STRIP = 5; // css px, at the bottom of the temperature charts
 
-// paint the light periods behind the series
-function lampBands(u) {
-  const on = hist.series[lampKey()];
-  if (!on) return;
-  const { ctx, bbox } = u;
-  ctx.save();
-  ctx.fillStyle = css("--lamp-band");
+// the spans of time a relay was on, as [x0, x1] in canvas pixels
+function onSpans(u, relay) {
+  const on = relay && hist.series[`${relay}.on`];
+  const spans = [];
+  if (!on) return spans;
   let start = null;
   for (let i = 0; i <= hist.ts.length; i++) {
     const lit = i < hist.ts.length && on[i] >= 0.5;
@@ -352,15 +421,49 @@ function lampBands(u) {
     if (!lit && start !== null) {
       const x0 = u.valToPos(hist.ts[start], "x", true);
       const x1 = u.valToPos(hist.ts[Math.min(i, hist.ts.length - 1)], "x", true);
-      ctx.fillRect(x0, bbox.top, Math.max(x1 - x0, 1), bbox.height);
+      spans.push([x0, Math.max(x1 - x0, 1)]);
       start = null;
     }
   }
+  return spans;
+}
+
+// paint the light periods behind the series
+function lampBands(u) {
+  const { ctx, bbox } = u;
+  ctx.save();
+  ctx.fillStyle = css("--lamp-band");
+  for (const [x, w] of onSpans(u, info.lamp_relay)) ctx.fillRect(x, bbox.top, w, bbox.height);
   ctx.restore();
 }
 
+// and the heater periods as a strip along the bottom
+function heaterStrip(u) {
+  const { ctx, bbox } = u;
+  const h = HEATER_STRIP * uPlot.pxRatio;
+  ctx.save();
+  ctx.fillStyle = css("--heat");
+  for (const [x, w] of onSpans(u, info.heater_relay)) ctx.fillRect(x, bbox.top + bbox.height - h, w, h);
+  ctx.restore();
+}
+
+// a stored series, or one derived from them: mean.<metric> over the
+// climate sensors, mean.vpd from the mean temperature and humidity
+function seriesOf(key) {
+  if (hist.series[key]) return hist.series[key];
+  const [kind, metric] = key.split(".");
+  if (kind !== "mean") return hist.ts.map(() => null);
+  if (metric === "vpd") {
+    const [t, rh] = [seriesOf("mean.temperature"), seriesOf("mean.humidity")];
+    return t.map((v, i) => vpd(v, rh[i]));
+  }
+  const columns = info.climate.map((name) => hist.series[`${name}.${metric}`] ?? []);
+  return hist.ts.map((_, i) => mean(columns.map((c) => c[i])));
+}
+
 // label: of a series, from its key; range: of the y axis, else fit the data
-function makeChart(el, title, metric, keys, { label = (key) => key.split(".")[0], range } = {}) {
+// heater: show when it was on
+function makeChart(el, title, metric, keys, { label = (key) => key.split(".")[0], range, heater } = {}) {
   const colors = [css("--s1"), css("--s2"), css("--s3")];
   const axis = { stroke: css("--muted"), grid: { stroke: css("--grid") }, ticks: { stroke: css("--grid") } };
   const opts = {
@@ -387,7 +490,7 @@ function makeChart(el, title, metric, keys, { label = (key) => key.split(".")[0]
         value: (u, v) => `${fmt(v, metric)} ${UNITS[metric]}`,
       })),
     ],
-    hooks: { drawClear: [lampBands] },
+    hooks: { drawClear: heater ? [lampBands, heaterStrip] : [lampBands] },
   };
   const chart = new uPlot(opts, chartData(keys), el);
   chart.keys = keys;
@@ -396,7 +499,7 @@ function makeChart(el, title, metric, keys, { label = (key) => key.split(".")[0]
 }
 
 function chartData(keys) {
-  return [hist.ts, ...keys.map((k) => hist.series[k] ?? hist.ts.map(() => null))];
+  return [hist.ts, ...keys.map(seriesOf)];
 }
 
 function redraw() {
@@ -404,9 +507,16 @@ function redraw() {
 }
 
 function buildCharts() {
-  makeChart($("#chart-temperature"), "Temperature", "temperature", info.climate.map((n) => `${n}.temperature`));
+  const heater = Boolean(info.heater_relay);
+  const lux = info.light.map((n) => `${n}.lux`);
+  makeChart($("#chart-mean-temperature"), "Temperature", "temperature", ["mean.temperature"], { label: () => "mean", heater });
+  makeChart($("#chart-mean-humidity"), "Humidity", "humidity", ["mean.humidity"], { label: () => "mean" });
+  makeChart($("#chart-vpd"), "VPD, vapour pressure deficit", "vpd", ["mean.vpd"], { label: () => "VPD" });
+  makeChart($("#chart-mean-light"), "Light", "lux", lux);
+  makeChart($("#chart-temperature"), "Temperature", "temperature", info.climate.map((n) => `${n}.temperature`), { heater });
   makeChart($("#chart-humidity"), "Humidity", "humidity", info.climate.map((n) => `${n}.humidity`));
-  makeChart($("#chart-light"), "Light", "lux", info.light.map((n) => `${n}.lux`));
+  makeChart($("#chart-pressure"), "Pressure", "pressure", info.climate.map((n) => `${n}.pressure`));
+  makeChart($("#chart-light"), "Light", "lux", lux);
   if (info.fan) {
     $("#chart-fan").hidden = false;
     makeChart($("#chart-fan"), "Fan", "rpm", ["fan.rpm"]);
@@ -417,7 +527,7 @@ function buildCharts() {
   makeChart($("#chart-wifi"), "Wi-Fi signal", "wifi", ["system.wifi"], { label });
 }
 
-// growbox or system charts, remembered by the browser
+// overview, growbox or system charts, remembered by the browser
 function showChartSet(set) {
   for (const el of document.querySelectorAll(".charts [data-set]")) {
     if (el.tagName === "BUTTON") el.classList.toggle("active", el.dataset.set === set);
@@ -982,8 +1092,12 @@ async function main() {
   setupPlants();
   setupMenu();
   setupLogs();
+  setupTips();
   for (const b of document.querySelectorAll(".lamp .modes button")) {
     b.onclick = () => setLampMode(b.dataset.mode);
+  }
+  for (const b of document.querySelectorAll(".heater .modes button")) {
+    b.onclick = () => setHeaterMode(b.dataset.mode);
   }
   const fanSlider = $("#fan-speed");
   fanSlider.oninput = () => { $("#fan-speed-label").textContent = fmtFanSpeed(Number(fanSlider.value)); };
@@ -992,7 +1106,7 @@ async function main() {
     b.onclick = () => { hours = Number(b.dataset.hours); loadHistory(); };
   }
   for (const b of document.querySelectorAll("#chart-sets button")) b.onclick = () => showChartSet(b.dataset.set);
-  let set = "growbox";
+  let set = "overview";
   try { set = localStorage.getItem("chart-set") ?? set; } catch { /* private mode */ }
   showChartSet(set);
   setInterval(showUptime, 60 * 1000);

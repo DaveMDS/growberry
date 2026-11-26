@@ -24,6 +24,10 @@ class LampMode(BaseModel):
     mode: str
 
 
+class HeaterMode(BaseModel):
+    mode: str
+
+
 class FanSpeed(BaseModel):
     speed: int
 
@@ -99,6 +103,8 @@ def create_app(gb: Growberry) -> FastAPI:
             "offsets": {s.name: s.offset for s in cfg.sensors.bme280 + cfg.sensors.veml6030},
             "relays": list(cfg.relays.pins),
             "lamp_relay": cfg.lamp.relay,
+            "heater": gb.heater is not None,
+            "heater_relay": cfg.heater.relay if cfg.heater else None,
             "fan": gb.fan is not None,
             "stream_url": cfg.camera.stream_url if cfg.camera.enabled and not cfg.hardware.fake else None,
             "plants": {"pots": plants.POTS, "events": plants.EVENTS, "outcomes": plants.OUTCOMES,
@@ -154,6 +160,16 @@ def create_app(gb: Growberry) -> FastAPI:
         except ValueError as e:
             raise HTTPException(400, str(e))
         return gb.lamp.status()
+
+    @app.post("/api/heater")
+    async def heater(body: HeaterMode):  # async: publishes to `live` from the event loop
+        if not gb.heater:
+            raise HTTPException(404, "no heater")
+        try:
+            gb.heater.set_mode(body.mode)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return gb.heater.status()
 
     @app.post("/api/fan")
     async def fan(body: FanSpeed):  # async: publishes to `live` from the event loop

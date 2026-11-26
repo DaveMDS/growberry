@@ -44,6 +44,17 @@
         <p class="muted" id="lamp-schedule"></p>
       </article>
 
+      <article class="card heater" id="heater-card" hidden>
+        <h2>Heater</h2>
+        <div class="lamp-state"><span id="heater-bulb" class="bulb"></span><span id="heater-label">–</span></div>
+        <div class="modes" role="group" aria-label="heater mode">
+          <button data-mode="auto">Auto</button>
+          <button data-mode="on">On</button>
+          <button data-mode="off">Off</button>
+        </div>
+        <p class="muted" id="heater-note"></p>
+      </article>
+
       <article class="card fan" id="fan-card" hidden>
         <h2>Fan</h2>
         <div id="fan"></div>
@@ -103,6 +114,7 @@
       <div class="charts-head">
         <h2>History</h2>
         <div class="modes" id="chart-sets" role="group" aria-label="charts">
+          <button data-set="overview">Overview</button>
           <button data-set="growbox">Growbox</button>
           <button data-set="system">System</button>
         </div>
@@ -113,9 +125,16 @@
           <button data-hours="168">7d</button>
         </div>
       </div>
-      <div id="charts-growbox" data-set="growbox">
+      <div id="charts-overview" data-set="overview">
+        <div id="chart-mean-temperature" class="chart"></div>
+        <div id="chart-mean-humidity" class="chart"></div>
+        <div id="chart-vpd" class="chart"></div>
+        <div id="chart-mean-light" class="chart"></div>
+      </div>
+      <div id="charts-growbox" data-set="growbox" hidden>
         <div id="chart-temperature" class="chart"></div>
         <div id="chart-humidity" class="chart"></div>
+        <div id="chart-pressure" class="chart"></div>
         <div id="chart-light" class="chart"></div>
         <div id="chart-fan" class="chart" hidden></div>
       </div>
