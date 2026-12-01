@@ -61,7 +61,13 @@ max_temperature = 28  # °C on the hottest climate sensor: held off at or over, 
 pwm_channel = 0  # PWM0, on GPIO 18
 tach_pin = 24
 inverted = true  # the transistor driving the fan inverts the PWM
-speed = 0  # % at start
+mode = "auto"  # auto | on | off, at start
+on_speed = 30  # % in mode on, changed from the dashboard
+# auto: on the mean humidity of the climate sensors; with the rear intake
+# closed, over ~30% the fan only sucks the walls in
+auto_speed = 30  # % while the air is humid
+humidity = 85  # % RH: on at or over
+hysteresis = 5  # % RH: off at or under humidity - hysteresis
 
 [camera]
 enabled = true

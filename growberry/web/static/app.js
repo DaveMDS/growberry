@@ -111,7 +111,7 @@ function buildCards() {
   $("#climate").innerHTML = climateCard();
   $("#light").innerHTML = info.light.map((name) => metricRow(name, "lux", false, "")).join("");
   $("#system").innerHTML = SYSTEM.map(([metric, label]) => metricRow("system", metric, true, label)).join("");
-  $("#fan").innerHTML = metricRow("fan", "rpm", false, "speed");
+  $("#fan").innerHTML = metricRow("fan", "rpm", false, "");
   $("#fan-card").hidden = !info.fan;
   $("#heater-card").hidden = !info.heater;
   $("#fake").hidden = !info.fake;
@@ -170,19 +170,32 @@ function fmtFanSpeed(speed) {
   return speed ? `${speed}%` : "Off";
 }
 
-// the speed set, by this page or another one; not while dragging the slider
+// the slider sets the speed in mode on, shown only then; not updated while
+// dragging it
 function showFan(fan) {
+  for (const b of document.querySelectorAll(".fan .modes button")) {
+    b.classList.toggle("active", b.dataset.mode === fan.mode);
+  }
+  $("#fan-bulb").classList.toggle("on", fan.speed > 0);
+  $("#fan-label").textContent = fan.speed ? "On" : "Off";
   const slider = $("#fan-speed");
-  if (slider.matches(":active")) return;
-  slider.value = fan.speed;
-  $("#fan-speed-label").textContent = fmtFanSpeed(fan.speed);
+  $("#fan-speed-row").hidden = fan.mode !== "on";
+  if (!slider.matches(":active")) {
+    slider.value = fan.speed;
+    $("#fan-speed-label").textContent = fmtFanSpeed(fan.speed);
+  }
+  // the whole auto rule in the tooltip
+  $("#fan-note").textContent = fan.blocked ? `Stopped: ${fan.blocked}` : `Fan ${fan.auto_speed}% over ${fan.humidity}% RH`;
+  $("#fan-note").title = `auto: ${fan.auto_speed}% at or over ${fan.humidity}% RH, off at or under ${fan.humidity - fan.hysteresis}%`;
+  $("#fan-note").classList.toggle("held", Boolean(fan.blocked));
 }
 
-async function setFanSpeed(speed) {
+// mode, or the speed in mode on
+async function setFan(settings) {
   const r = await fetch("/api/fan", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ speed }),
+    body: JSON.stringify(settings),
   });
   if (r.ok) showFan(await r.json());
 }
@@ -407,11 +420,12 @@ function setupLogs() {
 
 // ---- charts -------------------------------------------------------------
 
-const HEATER_STRIP = 5; // css px, at the bottom of the temperature charts
+const STRIP = 5; // css px, at the bottom of the temperature and humidity charts
 
-// the spans of time a relay was on, as [x0, x1] in canvas pixels
-function onSpans(u, relay) {
-  const on = relay && hist.series[`${relay}.on`];
+// the spans of time a series was on (a relay state, a fan speed), as [x0, x1]
+// in canvas pixels
+function onSpans(u, key) {
+  const on = key && hist.series[key];
   const spans = [];
   if (!on) return spans;
   let start = null;
@@ -433,18 +447,20 @@ function lampBands(u) {
   const { ctx, bbox } = u;
   ctx.save();
   ctx.fillStyle = css("--lamp-band");
-  for (const [x, w] of onSpans(u, info.lamp_relay)) ctx.fillRect(x, bbox.top, w, bbox.height);
+  for (const [x, w] of onSpans(u, `${info.lamp_relay}.on`)) ctx.fillRect(x, bbox.top, w, bbox.height);
   ctx.restore();
 }
 
-// and the heater periods as a strip along the bottom
-function heaterStrip(u) {
-  const { ctx, bbox } = u;
-  const h = HEATER_STRIP * uPlot.pxRatio;
-  ctx.save();
-  ctx.fillStyle = css("--heat");
-  for (const [x, w] of onSpans(u, info.heater_relay)) ctx.fillRect(x, bbox.top + bbox.height - h, w, h);
-  ctx.restore();
+// and when something was on as a strip along the bottom, e.g. the heater
+function strip(key, color) {
+  return (u) => {
+    const { ctx, bbox } = u;
+    const h = STRIP * uPlot.pxRatio;
+    ctx.save();
+    ctx.fillStyle = css(color);
+    for (const [x, w] of onSpans(u, key)) ctx.fillRect(x, bbox.top + bbox.height - h, w, h);
+    ctx.restore();
+  };
 }
 
 // a stored series, or one derived from them: mean.<metric> over the
@@ -461,9 +477,9 @@ function seriesOf(key) {
   return hist.ts.map((_, i) => mean(columns.map((c) => c[i])));
 }
 
-// label: of a series, from its key; range: of the y axis, else fit the data
-// heater: show when it was on
-function makeChart(el, title, metric, keys, { label = (key) => key.split(".")[0], range, heater } = {}) {
+// label: of a series, from its key; range: of the y axis, else fit the data;
+// strips: drawn along the bottom, see strip()
+function makeChart(el, title, metric, keys, { label = (key) => key.split(".")[0], range, strips = [] } = {}) {
   const colors = [css("--s1"), css("--s2"), css("--s3")];
   const axis = { stroke: css("--muted"), grid: { stroke: css("--grid") }, ticks: { stroke: css("--grid") } };
   const opts = {
@@ -490,7 +506,7 @@ function makeChart(el, title, metric, keys, { label = (key) => key.split(".")[0]
         value: (u, v) => `${fmt(v, metric)} ${UNITS[metric]}`,
       })),
     ],
-    hooks: { drawClear: heater ? [lampBands, heaterStrip] : [lampBands] },
+    hooks: { drawClear: [lampBands, ...strips] },
   };
   const chart = new uPlot(opts, chartData(keys), el);
   chart.keys = keys;
@@ -507,14 +523,15 @@ function redraw() {
 }
 
 function buildCharts() {
-  const heater = Boolean(info.heater_relay);
+  const heater = info.heater_relay ? [strip(`${info.heater_relay}.on`, "--heat")] : [];
+  const fan = info.fan ? [strip("fan.speed", "--fan")] : [];
   const lux = info.light.map((n) => `${n}.lux`);
-  makeChart($("#chart-mean-temperature"), "Temperature", "temperature", ["mean.temperature"], { label: () => "mean", heater });
-  makeChart($("#chart-mean-humidity"), "Humidity", "humidity", ["mean.humidity"], { label: () => "mean" });
+  makeChart($("#chart-mean-temperature"), "Temperature", "temperature", ["mean.temperature"], { label: () => "mean", strips: heater });
+  makeChart($("#chart-mean-humidity"), "Humidity", "humidity", ["mean.humidity"], { label: () => "mean", strips: fan });
   makeChart($("#chart-vpd"), "VPD, vapour pressure deficit", "vpd", ["mean.vpd"], { label: () => "VPD" });
   makeChart($("#chart-mean-light"), "Light", "lux", lux);
-  makeChart($("#chart-temperature"), "Temperature", "temperature", info.climate.map((n) => `${n}.temperature`), { heater });
-  makeChart($("#chart-humidity"), "Humidity", "humidity", info.climate.map((n) => `${n}.humidity`));
+  makeChart($("#chart-temperature"), "Temperature", "temperature", info.climate.map((n) => `${n}.temperature`), { strips: heater });
+  makeChart($("#chart-humidity"), "Humidity", "humidity", info.climate.map((n) => `${n}.humidity`), { strips: fan });
   makeChart($("#chart-pressure"), "Pressure", "pressure", info.climate.map((n) => `${n}.pressure`));
   makeChart($("#chart-light"), "Light", "lux", lux);
   if (info.fan) {
@@ -1101,7 +1118,10 @@ async function main() {
   }
   const fanSlider = $("#fan-speed");
   fanSlider.oninput = () => { $("#fan-speed-label").textContent = fmtFanSpeed(Number(fanSlider.value)); };
-  fanSlider.onchange = () => setFanSpeed(Number(fanSlider.value));
+  fanSlider.onchange = () => setFan({ speed: Number(fanSlider.value) });
+  for (const b of document.querySelectorAll(".fan .modes button")) {
+    b.onclick = () => setFan({ mode: b.dataset.mode });
+  }
   for (const b of document.querySelectorAll("#ranges button")) {
     b.onclick = () => { hours = Number(b.dataset.hours); loadHistory(); };
   }

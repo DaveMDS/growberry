@@ -34,7 +34,9 @@ class Growberry:
             self.heater = Heater(self.hw.relays[config.heater.relay], config.heater,
                                  [s.name for s in config.sensors.bme280], self.live,
                                  light_on=lambda: self.lamp.relay.is_on)
-        self.fan = Fan(self.hw.fan, config.fan.speed, self.live) if self.hw.fan else None
+        self.fan = None
+        if self.hw.fan:
+            self.fan = Fan(self.hw.fan, config.fan, [s.name for s in config.sensors.bme280], self.live)
         self.camera = None
         if config.camera.enabled:
             self.camera = Camera(config.camera, data / "snapshots", self.live,
@@ -50,11 +52,11 @@ class Growberry:
         if isinstance(self.logs, logs.MemoryLog):
             logging.getLogger().addHandler(self.logs)
         self.lamp.apply()
-        if self.fan:
-            self.fan.apply()
         loops = {"lamp": self.lamp.run(), "sampler": self.sampler.run(), "status": self.status.run()}
         if self.heater:
             loops["heater"] = self.heater.run()
+        if self.fan:
+            loops["fan"] = self.fan.run()
         if self.camera:
             loops["camera"] = self.camera.run()
         self._tasks = [asyncio.create_task(self._guard(name, loop)) for name, loop in loops.items()]
@@ -79,6 +81,8 @@ class Growberry:
             found.append(("warning", f"heater on, held off: {held}" if held else "heater forced on"))
         elif self.heater and self.heater.mode == "auto" and self.heater.hot:
             found.append(("warning", f"heater held off: {self.heater.blocked}"))
+        if self.fan and self.fan.mode != "auto":
+            found.append(("warning", f"fan forced {self.fan.mode}"))
         if self.camera and self.camera.failing:
             found.append(("warning", "camera not responding"))
         return found + self.system_problems()

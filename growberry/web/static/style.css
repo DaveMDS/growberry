@@ -8,6 +8,7 @@
   --lamp: #f2b705;
   --lamp-band: rgba(242, 183, 5, 0.12);
   --heat: #e0502a;
+  --fan: #3b8fd4;
   --grid: rgba(0, 0, 0, 0.07);
   --s1: #1f8a9e;
   --s2: #e0663a;
@@ -226,13 +227,14 @@ main {
 .lamp-state { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 600; margin-bottom: 12px; }
 .bulb { width: 18px; height: 18px; border-radius: 50%; background: var(--border); }
 .bulb.on { background: var(--lamp); box-shadow: 0 0 14px var(--lamp); }
-#light { margin-left: auto; }
+#light, #fan { margin-left: auto; }
 
 .heater .bulb.on { background: var(--heat); box-shadow: 0 0 14px var(--heat); }
-.heater .held { color: var(--warning); }
+.fan .bulb.on { background: var(--fan); box-shadow: 0 0 14px var(--fan); }
+.heater .held, .fan .held { color: var(--warning); }
 
-.fan[hidden], .heater[hidden], .chart[hidden] { display: none; }
-.fan-speed { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.fan[hidden], .heater[hidden], .chart[hidden], .fan-speed[hidden] { display: none; }
+.fan-speed { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .fan-speed input { flex: 1; min-width: 0; accent-color: var(--accent); }
 .fan-speed output { min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; }
 

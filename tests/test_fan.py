@@ -1,10 +1,13 @@
-"""Fan: the PWM driver on a fake sysfs tree, the fake fan, the speed control."""
+"""Fan: the PWM driver on a fake sysfs tree, the fake fan, the humidity control."""
 
+import logging
 import sys
 import types
 
 import pytest
 
+from growberry import fan as fan_control  # the controller; fan_module: the driver
+from growberry.config import FanConfig
 from growberry.fan import Fan
 from growberry.hw.fake import FakeFan
 from growberry.live import Live
@@ -111,28 +114,111 @@ def test_fake_fan_like_the_bench():
     assert fan.read()["rpm"] == pytest.approx(1770, rel=0.05)
 
 
-class RecordingLive(Live):
-    def __init__(self):
-        super().__init__()
-        self.updates = []
-
-    def update(self, **changes):
-        self.updates.append(changes)
-        super().update(**changes)
+NOW = 1_800_000_000.0
 
 
-def test_start_speed_from_the_config():
-    fan = Fan(FakeFan("fan"), 30, RecordingLive())
-    fan.apply()
-    assert fan.fan.speed == 30
-    assert fan.live.updates == [{"fan": {"speed": 30}}]
+class Box:
+    """A fan controller on a fake fan, with humidity readings set by the test."""
+
+    def __init__(self, **config):
+        self.live = Live()
+        cfg = FanConfig(**{"mode": "auto", "on_speed": 50, "auto_speed": 30, "humidity": 85,
+                           "hysteresis": 5, **config})
+        self.fan = Fan(FakeFan("fan"), cfg, ["bottom", "top"], self.live)
+
+    def at(self, bottom: float | None, top: float | None = None, age: float = 0) -> int:
+        """Apply with these readings (top defaults to bottom), taken `age` seconds ago."""
+        values = {}
+        if bottom is not None:
+            values["bottom.humidity"] = bottom
+        top = bottom if top is None else top
+        if top is not None:
+            values["top.humidity"] = top
+        self.live.update(readings={"ts": NOW - age, "values": values})
+        self.fan.apply(NOW)
+        return self.fan.fan.speed
+
+
+@pytest.fixture
+def box():
+    return Box()
+
+
+def test_auto_dries_the_air_with_hysteresis(box):
+    assert box.at(70.0) == 0
+    assert box.at(84.9) == 0  # under the limit: still off
+    assert box.at(85.0) == 30  # at the limit: on
+    assert box.at(82.0) == 30  # in the band, drying: still on
+    assert box.at(80.1) == 30
+    assert box.at(80.0) == 0  # limit - hysteresis: off
+    assert box.at(84.0) == 0  # in the band, getting humid: still off
+
+
+def test_auto_uses_the_mean_of_the_sensors(box):
+    assert box.at(83.0, 88.0) == 30  # mean 85.5
+    assert box.at(90.0, 69.0) == 0  # mean 79.5, though bottom is over the limit
+
+
+def test_a_sensor_missing_the_other_one_counts(box):
+    assert box.at(None, 86.0) == 30
+    assert box.fan.blocked is None
+
+
+@pytest.mark.parametrize("readings", [{"bottom": None}, {"bottom": 90.0, "age": fan_control.STALE + 1}])
+def test_auto_stops_without_fresh_readings(box, readings):
+    assert box.at(90.0) == 30
+    assert box.at(**readings) == 0
+    assert box.fan.blocked == "no humidity reading"
+
+
+def test_manual_modes(box):
+    assert box.at(90.0) == 30
+    box.fan.set_mode("on")
+    assert box.fan.fan.speed == 50  # on_speed, not auto_speed
+    assert box.at(None) == 50  # no readings needed
+    assert box.fan.blocked is None
+    box.fan.set_speed(70)
+    assert box.fan.fan.speed == 70
+    box.fan.set_mode("off")
+    assert box.at(95.0) == 0
+
+
+def test_speed_set_in_auto_waits_for_mode_on(box):
+    box.fan.set_speed(70)
+    assert box.at(90.0) == 30
+    box.fan.set_mode("on")
+    assert box.fan.fan.speed == 70
 
 
 @pytest.mark.parametrize("speed", [-1, 101])
-def test_invalid_speed(speed):
-    fan = Fan(FakeFan("fan"), 0, RecordingLive())
-    fan.set_speed(40)
+def test_invalid_speed(box, speed):
     with pytest.raises(ValueError, match="fan speed"):
-        fan.set_speed(speed)
-    assert fan.status() == {"speed": 40}
-    assert fan.live.state["fan"] == {"speed": 40}
+        box.fan.set_speed(speed)
+    assert box.fan.on_speed == 50
+
+
+def test_invalid_mode(box):
+    with pytest.raises(ValueError, match="fan mode"):
+        box.fan.set_mode("max")
+    assert box.fan.mode == "auto"
+
+
+def test_status_published_on_change(box, caplog):
+    caplog.set_level(logging.INFO, logger=fan_control.__name__)
+    box.at(86.0)
+    assert box.live.state["fan"] == {
+        "speed": 30, "mode": "auto", "on_speed": 50, "auto_speed": 30, "humidity": 85, "hysteresis": 5,
+        "blocked": None,
+    }
+    assert "fan at 30% (auto, 86.0% RH, on at 85%, off at 80%)" in caplog.text
+    box.at(79.0)
+    assert box.live.state["fan"]["speed"] == 0
+
+
+@pytest.mark.anyio
+async def test_run_applies(box, one_round):
+    stop = one_round(fan_control)
+    box.live.update(readings={"ts": fan_control.time.time(), "values": {"bottom.humidity": 90.0}})
+    with pytest.raises(stop):
+        await box.fan.run()
+    assert box.fan.fan.speed == 30

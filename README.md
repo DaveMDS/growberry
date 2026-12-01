@@ -109,8 +109,8 @@ A single Python asyncio service (`growberry`), run by systemd:
   (rare, user-made writes)
 - **status**: the service health in three levels, ok / warning / error,
   from the problems found every second: a background loop crashed or
-  a sensor not responding, undervoltage now (error), the lamp forced on
-  or off, the heater on or held off, the camera failing twice in a row
+  a sensor not responding, undervoltage now (error), the lamp or the fan
+  forced on or off, the heater on or held off, the camera failing twice in a row
   (after a failure it retries in 30 s), undervoltage since boot, CPU
   temperature or disk use over
   `system.max_cpu_temperature` / `system.max_disk` (warning).
@@ -137,10 +137,17 @@ A single Python asyncio service (`growberry`), run by systemd:
   to µStreamer's own page. History in three tabs: overview (mean
   temperature and humidity, VPD, light), growbox (every sensor, pressure
   too) and system; light periods shaded behind, heater periods as a strip
-  along the bottom of the temperature charts. Means and VPD (vapour
+  along the bottom of the temperature charts, fan periods along the
+  humidity charts. Means and VPD (vapour
   pressure deficit, Tetens formula) are computed in the browser
-- **fan**: set by hand from the dashboard for now (`fan.speed` at start,
-  stopped when the service stops). Hardware PWM at 25 kHz through sysfs,
+- **fan**: mode `auto` / `on` / `off`. In auto it runs at `fan.auto_speed`
+  (30%) while the mean humidity of the climate sensors is high: on at or
+  over `fan.humidity` (85%), off at or under `fan.humidity` −
+  `fan.hysteresis` (80%); without fresh humidity readings it stops. The
+  nights are the humid part: when the lamp goes off the box cools down
+  ~4 °C and the humidity climbs to ~90% (November 2026). In mode on it
+  runs at `fan.on_speed`, set from the dashboard slider. Stopped when the
+  service stops. Hardware PWM at 25 kHz through sysfs,
   never disabled (its idle output, low, would mean full speed). Also a
   sensor: `fan.speed` (%) and `fan.rpm`, counted from the tachometer
   between two readings. Optional: no `[fan]` section, no fan
@@ -155,7 +162,7 @@ A single Python asyncio service (`growberry`), run by systemd:
 | `GET /api/frames/{day}` | frames of a day (`YYYY-MM-DD`), oldest first |
 | `POST /api/lamp` `{"mode": "auto"\|"on"\|"off"}` | set lamp mode |
 | `POST /api/heater` `{"mode": "auto"\|"on"\|"off"}` | set heater mode |
-| `POST /api/fan` `{"speed": 0-100}` | set the fan speed (%) |
+| `POST /api/fan` `{"mode"?: "auto"\|"on"\|"off", "speed"?: 0-100}` | set the fan mode, and/or its speed in mode on (%) |
 | `GET /api/logs?unit=&warnings=&before=&n=200` | last log entries (before a time), oldest first |
 | `GET /api/logs/follow?unit=&warnings=&after=` | SSE: new log entries (after a cursor) |
 | `POST /api/system/{restart\|reboot\|poweroff}` | restart the service, reboot or power off the Pi |
@@ -252,8 +259,11 @@ Done (October–November 2026), running on the Pi:
   played back per day in the dashboard
 - lamp relay (CH1) with photoperiod and manual override; all four relay
   channels verified, active high
-- fan speed and rpm in the dashboard, set by hand; interface board
-  soldered and mounted in the control box with the Pi
+- fan speed and rpm in the dashboard; interface board soldered and
+  mounted in the control box with the Pi
+- heater thermostat (24 °C with the lamp on, 20 °C off) and fan on the
+  humidity (30% over 85% RH), both with auto / on / off modes (December
+  2026)
 - first prototype mounted in the growbox (November 2026), see the photo
   at the top; the layout is not final
 
@@ -263,10 +273,10 @@ Next:
 - timelapse video: assemble a day/period of frames with ffmpeg
 - heater targets: 24/20 °C to start, find out what it really reaches; a
   heat mat under the pots, or a sensor outside the tent for the room
-- fan with automatic rules on temperature/humidity; decide what the fan
+- fan: a rule on the temperature too (summer); decide what the fan
   does when the service stops or crashes. With the rear intake closed the
   tent is nearly airtight: over ~30% the fan only sucks the walls in and
-  strains, so cap the automatic speed (~25%) and open the intake for more
+  strains, so keep the automatic speed low and open the intake for more
   air exchange
 - photoperiod still to decide (depends on the plants), 18/6 for now
 

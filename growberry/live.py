@@ -33,3 +33,11 @@ class Live:
             yield queue
         finally:
             self._subscribers.discard(queue)
+
+    def fresh(self, keys: list[str], now: float, max_age: float) -> list[float]:
+        """The latest readings of these keys, none if older than max_age
+        seconds (sensors failing, sampler stuck)."""
+        readings = self.state.get("readings")
+        if not readings or now - readings["ts"] > max_age:
+            return []
+        return [readings["values"][k] for k in keys if k in readings["values"]]

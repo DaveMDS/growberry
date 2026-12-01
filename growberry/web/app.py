@@ -28,8 +28,9 @@ class HeaterMode(BaseModel):
     mode: str
 
 
-class FanSpeed(BaseModel):
-    speed: int
+class FanSettings(BaseModel):
+    mode: str | None = None
+    speed: int | None = None  # in mode on
 
 
 class NewPlant(BaseModel):
@@ -172,11 +173,16 @@ def create_app(gb: Growberry) -> FastAPI:
         return gb.heater.status()
 
     @app.post("/api/fan")
-    async def fan(body: FanSpeed):  # async: publishes to `live` from the event loop
+    async def fan(body: FanSettings):  # async: publishes to `live` from the event loop
         if not gb.fan:
             raise HTTPException(404, "no fan")
+        if body.mode is None and body.speed is None:
+            raise HTTPException(422, "mode or speed expected")
         try:
-            gb.fan.set_speed(body.speed)
+            if body.speed is not None:
+                gb.fan.set_speed(body.speed)
+            if body.mode is not None:
+                gb.fan.set_mode(body.mode)
         except ValueError as e:
             raise HTTPException(400, str(e))
         return gb.fan.status()

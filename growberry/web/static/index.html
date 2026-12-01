@@ -57,11 +57,17 @@
 
       <article class="card fan" id="fan-card" hidden>
         <h2>Fan</h2>
-        <div id="fan"></div>
-        <div class="fan-speed">
+        <div class="lamp-state"><span id="fan-bulb" class="bulb"></span><span id="fan-label">–</span><div id="fan"></div></div>
+        <div class="fan-speed" id="fan-speed-row" hidden>
           <input id="fan-speed" type="range" min="0" max="100" step="5" value="0" aria-label="fan speed">
           <output id="fan-speed-label" for="fan-speed">–</output>
         </div>
+        <div class="modes" role="group" aria-label="fan mode">
+          <button data-mode="auto">Auto</button>
+          <button data-mode="on">On</button>
+          <button data-mode="off">Off</button>
+        </div>
+        <p class="muted" id="fan-note"></p>
       </article>
 
       <article class="card">

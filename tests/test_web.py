@@ -91,19 +91,27 @@ def test_lamp_mode(app):
         assert not gb.hw.relays["lamp"].is_on
 
 
-def test_fan_speed(app):
-    client, gb = app(fan={"speed": 30})
+def test_fan(app):
+    client, gb = app(fan={"mode": "off", "on_speed": 30})
     with client:
         assert client.get("/api/info").json()["fan"] is True
-        assert client.get("/api/state").json()["fan"] == {"speed": 30}  # from the config
+        assert client.get("/api/state").json()["fan"]["mode"] == "off"  # from the config
+        r = client.post("/api/fan", json={"mode": "on"})
+        assert r.status_code == 200 and r.json()["speed"] == 30 and r.json()["mode"] == "on"
+        assert gb.hw.fan.speed == 30
         r = client.post("/api/fan", json={"speed": 60})
-        assert r.status_code == 200 and r.json() == {"speed": 60}
-        assert gb.hw.fan.speed == 60
-        assert client.get("/api/state").json()["fan"] == {"speed": 60}
+        assert r.json()["speed"] == r.json()["on_speed"] == 60
+        assert client.get("/api/state").json()["fan"]["speed"] == 60
+
+        gb.live.update(readings={"ts": time.time(), "values": {"bottom.humidity": 90.0}})
+        r = client.post("/api/fan", json={"mode": "auto", "speed": 40})  # both at once
+        assert (r.json()["mode"], r.json()["on_speed"]) == ("auto", 40)
+        assert r.json()["speed"] == 30  # humid: auto_speed
 
         assert client.post("/api/fan", json={"speed": 101}).status_code == 400
+        assert client.post("/api/fan", json={"mode": "max"}).status_code == 400
         assert client.post("/api/fan", json={}).status_code == 422
-        assert gb.hw.fan.speed == 60
+        assert gb.fan.on_speed == 40 and gb.fan.mode == "auto"
 
 
 def test_no_fan(app):
@@ -150,6 +158,16 @@ def test_heater_problems(app, mode, temperature, problems):
     _, gb = app(lamp={"mode": "auto"}, heater={"mode": mode})
     gb.live.update(readings={"ts": time.time(), "values": {"top.temperature": temperature}})
     gb.heater.apply()
+    assert gb.problems() == problems
+
+
+@pytest.mark.parametrize("mode, problems", [
+    ("auto", []),
+    ("on", [("warning", "fan forced on")]),
+    ("off", [("warning", "fan forced off")]),
+])
+def test_fan_problems(app, mode, problems):
+    _, gb = app(lamp={"mode": "auto"}, fan={"mode": mode})
     assert gb.problems() == problems
 
 

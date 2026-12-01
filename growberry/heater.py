@@ -43,10 +43,7 @@ class Heater:
 
     def temperatures(self, now: float) -> list[float]:
         """The climate sensors' fresh readings, none if stale."""
-        readings = self.live.state.get("readings")
-        if not readings or now - readings["ts"] > STALE:
-            return []
-        return [readings["values"][k] for k in self.keys if k in readings["values"]]
+        return self.live.fresh(self.keys, now, STALE)
 
     def target(self) -> float:
         return self.config.day if self.light_on() else self.config.night

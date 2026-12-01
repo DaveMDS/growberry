@@ -1,7 +1,8 @@
 """Simulated growbox, to run everything on a PC.
 
 A tiny thermal model: the lamp and the heater warm the box up and dry the air,
-with a slow exponential response, plus some sensor noise.
+the plants make it humid and the fan dries it, with slow exponential
+responses, plus some sensor noise.
 """
 
 import math
@@ -18,6 +19,14 @@ AMBIENT_T = 20.0  # °C with the lamp off
 LAMP_HEAT = 1.0  # °C added by the lamp at steady state
 HEATER_HEAT = 4.5  # °C added by the heater at steady state
 TAU = 600.0  # seconds, thermal time constant of the box
+# humidity at the room temperature: the closed box gets as humid as at night
+# in November 2026, the fan brings in the drier room air (30% took ~13 points
+# off in an hour)
+BOX_RH = 88.0  # % with the fan stopped
+ROOM_RH = 55.0  # % with the fan at FULL_DRY or faster
+FULL_DRY = 30  # % fan speed
+TAU_RH = 1200.0  # seconds
+RH_PER_DEGREE = 2.5  # % RH less for each °C over the room
 
 
 class FakeRelay:
@@ -59,7 +68,9 @@ class FakeWorld:
     def __init__(self, lamp: FakeRelay | None, heater: FakeRelay | None = None):
         self.lamp = lamp
         self.heater = heater
+        self.fan: FakeFan | None = None
         self.temperature = AMBIENT_T
+        self.moisture = BOX_RH  # humidity at AMBIENT_T
         self._last = time.monotonic()
 
     def update(self) -> None:
@@ -69,6 +80,13 @@ class FakeWorld:
         if self.heater is not None and self.heater.is_on:
             target += HEATER_HEAT
         self.temperature += (target - self.temperature) * (1 - math.exp(-dt / TAU))
+        dry = min(1.0, self.fan.speed / FULL_DRY) if self.fan else 0.0
+        target = BOX_RH + (ROOM_RH - BOX_RH) * dry
+        self.moisture += (target - self.moisture) * (1 - math.exp(-dt / TAU_RH))
+
+    @property
+    def humidity(self) -> float:
+        return self.moisture - RH_PER_DEGREE * (self.temperature - AMBIENT_T)
 
     @property
     def lamp_on(self) -> bool:
@@ -86,7 +104,7 @@ class FakeBME280:
         t = self.world.temperature + self.offset
         return {
             "temperature": round(t + random.gauss(0, 0.05), 2),
-            "humidity": round(65 - 2.5 * (t - AMBIENT_T) + random.gauss(0, 0.3), 2),
+            "humidity": round(self.world.humidity - RH_PER_DEGREE * self.offset + random.gauss(0, 0.3), 2),
             "pressure": round(1013 + 3 * math.sin(time.time() / 7200) + random.gauss(0, 0.05), 2),
         }
 
@@ -134,6 +152,6 @@ def build(config: Config) -> Hardware:
     hw.system = FakeSystem(world)
     hw.sensors.append(hw.system)
     if config.fan:
-        hw.fan = FakeFan("fan")
+        hw.fan = world.fan = FakeFan("fan")
         hw.sensors.append(hw.fan)
     return hw

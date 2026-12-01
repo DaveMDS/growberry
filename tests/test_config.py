@@ -24,7 +24,8 @@ def test_example_config():
     assert (cfg.system.max_cpu_temperature, cfg.system.max_disk) == (75, 90)
     assert (cfg.sensors.interval, cfg.system.interval, cfg.storage.average) == (2, 30, 60)
     assert cfg.storage.path == Path("data")
-    assert cfg.fan == config.FanConfig(pwm_channel=0, tach_pin=24, inverted=True, speed=0)
+    assert cfg.fan == config.FanConfig(pwm_channel=0, tach_pin=24, inverted=True, mode="auto", on_speed=30,
+                                       auto_speed=30, humidity=85, hysteresis=5)
     # the lamp relay must exist
     assert cfg.lamp.relay in cfg.relays.pins
 
@@ -72,13 +73,22 @@ def test_invalid_heater(heater, error):
 
 
 def test_fan_defaults():
-    assert config.parse({"fan": {}}).fan == config.FanConfig(pwm_channel=0, tach_pin=24, inverted=True, speed=0)
+    assert config.parse({"fan": {}}).fan == config.FanConfig(
+        pwm_channel=0, tach_pin=24, inverted=True, mode="auto", on_speed=30, auto_speed=30, humidity=85,
+        hysteresis=5)
 
 
-@pytest.mark.parametrize("speed", [-5, 120])
-def test_invalid_fan_speed(speed):
-    with pytest.raises(ValueError, match="fan speed"):
-        config.parse({"fan": {"speed": speed}})
+@pytest.mark.parametrize("fan, error", [
+    ({"mode": "max"}, "fan mode"),
+    ({"on_speed": -5}, "fan speed"),
+    ({"auto_speed": 120}, "fan speed"),
+    ({"humidity": 101}, "fan humidity"),
+    ({"hysteresis": 0}, "fan humidity"),
+    ({"humidity": 10, "hysteresis": 10}, "fan humidity"),
+])
+def test_invalid_fan(fan, error):
+    with pytest.raises(ValueError, match=error):
+        config.parse({"fan": fan})
 
 
 def test_invalid_lamp_time():

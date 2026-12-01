@@ -79,7 +79,11 @@ class FanConfig:
     pwm_channel: int = 0  # PWM0, on GPIO 18 with dtoverlay=pwm,pin=18,func=2
     tach_pin: int = 24
     inverted: bool = True  # the transistor driving the fan inverts the PWM
-    speed: int = 0  # % at start
+    mode: str = "auto"  # auto | on | off, at start
+    on_speed: int = 30  # % in mode on, changed from the dashboard
+    auto_speed: int = 30  # % in auto mode, while the air is humid
+    humidity: float = 85  # % RH, auto: on at or over, on the mean of the climate sensors
+    hysteresis: float = 5  # % RH, auto: off at or under humidity - hysteresis
 
 
 @dataclass
@@ -159,8 +163,14 @@ def parse(raw: dict) -> Config:
                 raise ValueError(f"heater target {target:g} °C too close to max_temperature")
 
     fan = FanConfig(**raw["fan"]) if "fan" in raw else None
-    if fan and not 0 <= fan.speed <= 100:
-        raise ValueError(f"invalid fan speed: {fan.speed}, expected 0-100")
+    if fan:
+        if fan.mode not in ("auto", "on", "off"):
+            raise ValueError(f"invalid fan mode: {fan.mode}")
+        for speed in (fan.on_speed, fan.auto_speed):
+            if not 0 <= speed <= 100:
+                raise ValueError(f"invalid fan speed: {speed}, expected 0-100")
+        if not 0 < fan.hysteresis < fan.humidity <= 100:
+            raise ValueError(f"invalid fan humidity {fan.humidity:g}% or hysteresis {fan.hysteresis:g}%")
 
     storage = dict(raw.get("storage", {}))
     if "path" in storage:
