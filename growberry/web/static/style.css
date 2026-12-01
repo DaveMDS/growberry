@@ -13,6 +13,8 @@
   --s1: #1f8a9e;
   --s2: #e0663a;
   --s3: #8a5cc2;
+  --temperature: #3f8f4a;
+  --humidity: #3b6fd4;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -28,6 +30,8 @@
     --s1: #4fc3d9;
     --s2: #ff8a5c;
     --s3: #b591ef;
+    --temperature: #6cc177;
+    --humidity: #6f9cf0;
   }
 }
 

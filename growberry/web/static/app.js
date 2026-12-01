@@ -3,8 +3,8 @@
 const $ = (sel) => document.querySelector(sel);
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-const UNITS = { temperature: "°C", humidity: "%", pressure: "hPa", vpd: "kPa", lux: "lx", cpu: "%", ram: "%", disk: "%", wifi: "dBm", rpm: "rpm" };
-const DIGITS = { temperature: 1, humidity: 0, pressure: 0, vpd: 2, lux: 0, cpu: 0, ram: 0, disk: 0, wifi: 0, rpm: 0 };
+const UNITS = { temperature: "°C", humidity: "%", pressure: "hPa", vpd: "kPa", lux: "lx", cpu: "%", ram: "%", disk: "%", wifi: "dBm", rpm: "rpm", speed: "%" };
+const DIGITS = { temperature: 1, humidity: 0, pressure: 0, vpd: 2, lux: 0, cpu: 0, ram: 0, disk: 0, wifi: 0, rpm: 0, speed: 0 };
 // the system card: metric, label
 const SYSTEM = [["cpu", "CPU"], ["ram", "RAM"], ["disk", "disk"], ["temperature", "CPU temp"], ["wifi", "Wi-Fi"]];
 // x axis ticks: whole minutes and up, labels are HH:MM
@@ -451,16 +451,25 @@ function lampBands(u) {
   ctx.restore();
 }
 
-// and when something was on as a strip along the bottom, e.g. the heater
-function strip(key, color) {
-  return (u) => {
-    const { ctx, bbox } = u;
-    const h = STRIP * uPlot.pxRatio;
-    ctx.save();
-    ctx.fillStyle = css(color);
-    for (const [x, w] of onSpans(u, key)) ctx.fillRect(x, bbox.top + bbox.height - h, w, h);
-    ctx.restore();
-  };
+// when something was on, as a strip along the bottom of a chart, e.g. the
+// heater: its series key, color (a css variable), label and value in the
+// legend
+const STRIPS = {
+  heater: () => ({ key: `${info.heater_relay}.on`, color: "--heat", label: "heater",
+                   value: (v) => (v == null ? "–" : v >= 0.5 ? "on" : "off") }),
+  fan: () => ({ key: "fan.speed", color: "--fan", label: "fan",
+                value: (v) => (v == null ? "–" : v >= 0.5 ? `${fmt(v, "speed")} %` : "off") }),
+};
+
+// more of them stacked, the first one lowest, `row` 0
+function drawStrip(u, strip, row) {
+  const { ctx, bbox } = u;
+  const h = STRIP * uPlot.pxRatio;
+  const y = bbox.top + bbox.height - (row + 1) * h - row * uPlot.pxRatio; // 1 css px apart
+  ctx.save();
+  ctx.fillStyle = css(strip.color);
+  for (const [x, w] of onSpans(u, strip.key)) ctx.fillRect(x, y, w, h);
+  ctx.restore();
 }
 
 // a stored series, or one derived from them: mean.<metric> over the
@@ -477,40 +486,73 @@ function seriesOf(key) {
   return hist.ts.map((_, i) => mean(columns.map((c) => c[i])));
 }
 
-// label: of a series, from its key; range: of the y axis, else fit the data;
-// strips: drawn along the bottom, see strip()
-function makeChart(el, title, metric, keys, { label = (key) => key.split(".")[0], range, strips = [] } = {}) {
+// label: of a series, from its key; range: of the y axis, by default the one
+// of the metric in RANGES, else fit the data; color: a css variable for the
+// series, else the next of --s1, --s2, --s3; right: more series on their own
+// scale, axis on the right, { metric, keys, label, range, color }: then each
+// axis takes the color of its first series; strips: drawn along the bottom,
+// see STRIPS, each one also a series that draws nothing, for its legend entry
+// (a click there hides the strip)
+function makeChart(el, title, metric, keys, { label = (key) => key.split(".")[0], range = RANGES[metric], strips = [],
+                                               right, color, height = 220 } = {}) {
   const colors = [css("--s1"), css("--s2"), css("--s3")];
   const axis = { stroke: css("--muted"), grid: { stroke: css("--grid") }, ticks: { stroke: css("--grid") } };
+  const sides = [{ scale: "y", metric, keys, label, range, color }];
+  if (right) sides.push({ label, range: RANGES[right.metric], ...right, scale: "right" });
+  let n = 0; // series so far, for the colors
+  const series = sides.flatMap((side) => side.keys.map((key) => ({
+    label: side.label(key),
+    scale: side.scale,
+    stroke: side.color ? css(side.color) : colors[n++ % colors.length],
+    width: 2,
+    spanGaps: true,
+    value: (u, v) => `${fmt(v, side.metric)} ${UNITS[side.metric]}`,
+  })));
+  const first = 1 + series.length; // index of the first strip series
+  for (const s of strips) {
+    // fill: a solid square in the legend, like the strip
+    series.push({ label: s.label, scale: "strip", stroke: css(s.color), fill: css(s.color), width: 2, paths: () => null,
+                  points: { show: false, size: 0 }, // no dot on the cursor either
+                  value: (u, v) => s.value(v) });
+  }
   const opts = {
     title,
     width: el.clientWidth,
-    height: 220,
+    height,
     cursor: { sync: { key: "growberry" } },
     // always the whole range chosen, data or not
     scales: {
       x: { time: true, range: () => { const now = Date.now() / 1000; return [now - hours * 3600, now]; } },
-      ...(range && { y: { range } }),
+      strip: { range: [0, 1] }, // no axis, nothing drawn on it
+      ...Object.fromEntries(sides.filter((s) => s.range).map((s) => [s.scale, { range: s.range }])),
     },
     axes: [
       { ...axis, incrs: TIME_INCRS, space: 70, values: (u, ticks) => ticks.map(fmtTick) },
-      { ...axis, size: 56, values: (u, ticks) => ticks.map((v) => fmt(v, metric)) },
-    ],
-    series: [
-      { value: (u, t) => (t == null ? "–" : fmtTime(t, true)) },
-      ...keys.map((key, i) => ({
-        label: label(key),
-        stroke: colors[i % colors.length],
-        width: 2,
-        spanGaps: true,
-        value: (u, v) => `${fmt(v, metric)} ${UNITS[metric]}`,
+      ...sides.map((side, i) => ({
+        ...axis,
+        scale: side.scale,
+        side: i ? 1 : 3,
+        size: 56,
+        ...(right && { stroke: series.find((s) => s.scale === side.scale).stroke }),
+        ...(i && { grid: { show: false } }), // the left one is enough
+        values: (u, ticks) => ticks.map((v) => fmt(v, side.metric)),
       })),
+      // no right scale: as wide anyway, so the times line up across charts
+      ...(right ? [] : [{ scale: "y", side: 1, size: 56, stroke: "transparent", grid: { show: false },
+        ticks: { show: false } }]),
     ],
-    hooks: { drawClear: [lampBands, ...strips] },
+    series: [{ value: (u, t) => (t == null ? "–" : fmtTime(t, true)) }, ...series],
+    hooks: {
+      drawClear: [lampBands, (u) => {
+        let row = 0; // the strips shown close up
+        strips.forEach((s, i) => { if (u.series[first + i].show) drawStrip(u, s, row++); });
+      }],
+    },
   };
-  const chart = new uPlot(opts, chartData(keys), el);
-  chart.keys = keys;
-  new ResizeObserver(() => chart.setSize({ width: el.clientWidth, height: 220 })).observe(el);
+  const all = [...sides.flatMap((s) => s.keys), ...strips.map((s) => s.key)];
+  const chart = new uPlot(opts, chartData(all), el);
+  chart.keys = all;
+  new ResizeObserver(() => chart.setSize({ width: el.clientWidth, height })).observe(el);
   charts.push(chart);
 }
 
@@ -522,14 +564,39 @@ function redraw() {
   for (const c of charts) c.setData(chartData(c.keys));
 }
 
+// a fixed y range, easier to read and compare than one fit to the data;
+// wider only if a value goes out of it
+const fixed = (lo, hi) => (u, min, max) => [
+  Number.isFinite(min) ? Math.min(lo, min) : lo,
+  Number.isFinite(max) ? Math.max(hi, max) : hi,
+];
+
+// by metric, the default of every chart (November-December 2026 data)
+const RANGES = {
+  temperature: fixed(16, 28), // °C in the box
+  humidity: fixed(40, 100),
+  pressure: fixed(980, 1030),
+  vpd: fixed(0, 2), // kPa, the useful band for plants
+  lux: fixed(0, 6000), // the lamp at full power: ~5100 lx at the sensor
+  speed: fixed(0, 100), // fan, %
+  rpm: fixed(0, 2000), // fan, 1770 at full speed
+  cpu: fixed(0, 100), // %, RAM and disk too
+  wifi: fixed(-90, -30), // dBm
+};
+const CPU_TEMPERATURE = fixed(30, 80); // °C, the Pi slows down at 80
+
 function buildCharts() {
-  const heater = info.heater_relay ? [strip(`${info.heater_relay}.on`, "--heat")] : [];
-  const fan = info.fan ? [strip("fan.speed", "--fan")] : [];
+  const heater = info.heater_relay ? [STRIPS.heater()] : [];
+  const fan = info.fan ? [STRIPS.fan()] : [];
   const lux = info.light.map((n) => `${n}.lux`);
-  makeChart($("#chart-mean-temperature"), "Temperature", "temperature", ["mean.temperature"], { label: () => "mean", strips: heater });
-  makeChart($("#chart-mean-humidity"), "Humidity", "humidity", ["mean.humidity"], { label: () => "mean", strips: fan });
+  makeChart($("#chart-mean-climate"), "Temperature and humidity", "temperature", ["mean.temperature"], {
+    label: (key) => key.split(".")[1], strips: [...heater, ...fan], height: 300, color: "--temperature",
+    right: { metric: "humidity", keys: ["mean.humidity"], color: "--humidity" },
+  });
   makeChart($("#chart-vpd"), "VPD, vapour pressure deficit", "vpd", ["mean.vpd"], { label: () => "VPD" });
-  makeChart($("#chart-mean-light"), "Light", "lux", lux);
+  makeChart($("#chart-mean-light"), info.fan ? "Light and fan" : "Light", "lux", lux, info.fan ? {
+    right: { metric: "speed", keys: ["fan.speed"], label: () => "fan" },
+  } : {});
   makeChart($("#chart-temperature"), "Temperature", "temperature", info.climate.map((n) => `${n}.temperature`), { strips: heater });
   makeChart($("#chart-humidity"), "Humidity", "humidity", info.climate.map((n) => `${n}.humidity`), { strips: fan });
   makeChart($("#chart-pressure"), "Pressure", "pressure", info.climate.map((n) => `${n}.pressure`));
@@ -539,8 +606,8 @@ function buildCharts() {
     makeChart($("#chart-fan"), "Fan", "rpm", ["fan.rpm"]);
   }
   const label = (key) => Object.fromEntries(SYSTEM)[key.split(".")[1]];
-  makeChart($("#chart-load"), "CPU, RAM, disk", "cpu", ["system.cpu", "system.ram", "system.disk"], { label, range: [0, 100] });
-  makeChart($("#chart-cpu-temperature"), "CPU temperature", "temperature", ["system.temperature"], { label });
+  makeChart($("#chart-load"), "CPU, RAM, disk", "cpu", ["system.cpu", "system.ram", "system.disk"], { label });
+  makeChart($("#chart-cpu-temperature"), "CPU temperature", "temperature", ["system.temperature"], { label, range: CPU_TEMPERATURE });
   makeChart($("#chart-wifi"), "Wi-Fi signal", "wifi", ["system.wifi"], { label });
 }
 

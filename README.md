@@ -135,10 +135,11 @@ A single Python asyncio service (`growberry`), run by systemd:
   shows the live stream or plays back the frames of a day in the browser,
   with the controls over the image and full screen; the menu also links
   to µStreamer's own page. History in three tabs: overview (mean
-  temperature and humidity, VPD, light), growbox (every sensor, pressure
-  too) and system; light periods shaded behind, heater periods as a strip
-  along the bottom of the temperature charts, fan periods along the
-  humidity charts. Means and VPD (vapour
+  temperature and humidity on two scales, VPD, light and fan speed),
+  growbox (every sensor, pressure too) and system; fixed scales, wider only
+  if a value goes out of them; light periods shaded behind, heater and fan
+  periods as strips along the bottom of the temperature and humidity
+  charts, in the legend too. Means and VPD (vapour
   pressure deficit, Tetens formula) are computed in the browser
 - **fan**: mode `auto` / `on` / `off`. In auto it runs at `fan.auto_speed`
   (30%) while the mean humidity of the climate sensors is high: on at or
